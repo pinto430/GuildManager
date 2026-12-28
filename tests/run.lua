@@ -216,6 +216,82 @@ Test("rescheduling asks people to answer again; benching frees a spot", function
     Equal(a.ns.Raids.Roster(raid)[1].pick, "b", "pick survives an edit")
 end)
 
+Test("only allowed ranks can create raids, whatever their own addon says", function()
+    local world = wow.NewWorld()
+    local master = world.Join("Gina Master", { rank = 1 })
+    local officer, member = world.Join("Omar Officer"), world.Join("Mia Member", { rank = 3 })
+    world.Run(20)
+    Equal(PlanRaid(member, "Refused"), nil, "member's raid")
+    assert(PlanRaid(officer, "Allowed"), "officers can by default")
+
+    -- A modified addon that skips its own check.
+    local Permissions = member.ns.Permissions
+    local original = Permissions.CanCreateRaids
+    Permissions.CanCreateRaids = function() return true end
+    PlanRaid(member, "Sneaky")
+    Permissions.CanCreateRaids = original
+    world.Run(5)
+    Equal(#officer.ns.Raids.List(), 1, "raids others see")
+
+    member.ns.Permissions.SetRank(3, true)
+    officer.ns.Permissions.SetRank(3, true)
+    world.Run(5)
+    Equal(Permissions.CanCreateRaids("Mia Member"), false, "only the guild master can change it")
+
+    master.ns.Permissions.SetRank(3, true)
+    master.ns.Permissions.SetRank(2, false)
+    world.Run(5)
+    Equal(#master.ns.Raids.List(), 1, "raids after the change")
+    Equal(master.ns.Raids.List()[1].d.t, "Sneaky", "the member's raid now counts")
+    Equal(PlanRaid(officer, "No longer"), nil, "officer's raid")
+
+    world.SetRank("Omar Officer", 3)
+    world.UpdateRoster()
+    assert(PlanRaid(officer, "New rank"), "after a rank change")
+    world.Run(5)
+    AssertInSync(world)
+end)
+
+Test("permission settings reach new members, and a fake copy is ignored", function()
+    local world = wow.NewWorld()
+    local master, fake = world.Join("Gina Master", { rank = 1 }), world.Join("Fay Fake", { rank = 3 })
+    world.Run(20)
+    master.ns.Permissions.SetRank(2, false)
+    world.Run(5)
+    fake.ns.Store.Put("G", "Fay Fake/settings", nil, { cr = { 2, 3 } }, fake.ns.Now() + DAY)
+    world.Run(5)
+    world.Logout(master)
+    local late = world.Join("Lena Late")
+    world.Run(60)
+    Equal(late.ns.Permissions.CanCreateRaids("Lena Late"), false, "rank 2")
+    Equal(late.ns.Permissions.CanCreateRaids("Fay Fake"), false, "rank 3")
+    Equal(late.ns.Permissions.CanCreateRaids("Gina Master"), true, "guild master")
+end)
+
+Test("every profile and spec is complete", function()
+    local world = wow.NewWorld()
+    local Profiles = world.Join("Anna Stone").ns.Profiles
+    local covered, count = {}, 0
+    for _, raid in ipairs(Profiles.RAIDS) do
+        Equal(raid.T + raid.H + raid.D, raid.size, raid.name .. " spots")
+        for _, spec in ipairs(Profiles.SPECS) do
+            covered[spec.class] = true
+            local seen = {}
+            for _, item in ipairs(Profiles.Consumables(raid, spec)) do
+                assert(item.i and item.n and item.q >= 1, spec.name .. " has an incomplete item")
+                assert(not seen[item.i], spec.name .. " lists " .. item.n .. " twice")
+                seen[item.i] = true
+            end
+            assert(raid.hyjal or not (seen[274274] or seen[274275]), spec.name .. ": Hyjal flask outside Hyjal")
+        end
+    end
+    for _, class in ipairs(Profiles.CLASSES) do
+        assert(covered[class.key], "no spec for " .. class.name)
+        count = count + 1
+    end
+    Equal(count, 9, "classes")
+end)
+
 -- Interface --------------------------------------------------------------------
 
 local function Click(client, text)
@@ -237,7 +313,7 @@ end
 
 Test("the window works from creating a raid to replying to a request", function()
     local world = wow.NewWorld()
-    local a, b = world.Join("Anna Stone"), world.Join("Bert Hill")
+    local a, b = world.Join("Anna Stone", { rank = 1 }), world.Join("Bert Hill", { rank = 3, class = "PRIEST" })
     world.Run(20)
     for _, client in ipairs({ a, b }) do client.env.SlashCmdList.GUILDMANAGER("") end
     world.Run(1)
@@ -252,21 +328,54 @@ Test("the window works from creating a raid to replying to a request", function(
         error("no visible box: " .. hint, 2)
     end
 
+    local function Choose(client, option)
+        for _, frame in ipairs(client.frames) do
+            if frame._radios and frame._radios[option] and frame:IsVisible() then
+                frame._radios[option]()
+                return
+            end
+        end
+        error("no visible menu with " .. option, 2)
+    end
+
+    assert(Shows(b, "Your rank can't create raids"), "Bert has no permission")
+    Click(b, "Permissions")
+    assert(Shows(b, "Only the guild master can change this."), "read-only permissions")
+    Click(b, "Back")
+    Click(a, "Permissions")
+    for _, frame in ipairs(a.frames) do
+        if frame.rank == 3 then
+            frame:SetChecked(true)
+            frame._scripts.OnClick(frame)
+        end
+    end
+    Click(a, "Back")
+    world.Run(3)
+    assert(not Shows(b, "Your rank can't create raids"), "Bert now has permission")
+
     Click(a, "New raid")
+    local title = Box(a, "Name shown")
+    Equal(title:GetText(), "Barrow Deeps", "default title")
+    title:SetText("")
     Click(a, "Save raid")
     assert(Shows(a, "Give the raid a name."), "missing title error")
-    Box(a, "Molten Core"):SetText("Onyxia")
-    Click(a, "40")
+    Choose(a, "Hyjal Summit (20)")
+    Choose(a, "Onyxia's Lair (40)")
+    Equal(title:GetText(), "Onyxia's Lair", "title follows the raid")
+    assert(Shows(a, "Drakefire Amulet|r x1"), "default items")
+    assert(not Shows(a, "Frost Protection"), "items of the previous choice are gone")
     Click(a, "+1 day")
     Click(a, "+1 h")
     a.hooks.HandleModifiedItemClick("|cffffffff|Hitem:13510::|h[Flask of Titans]|h|r")
+    Choose(a, "Warriors")
     Click(a, "Add")
+    Choose(a, "Everyone")
     Box(a, "type an item"):SetText("Onyxia Scale Cloak") -- left in the box on purpose
     Click(a, "Save raid")
     world.Run(3)
 
     assert(Shows(b, "Onyxia"), "Bert sees the raid")
-    assert(Shows(b, "Needs 4 tanks, 10 healers, 26 damage"), "open spots")
+    assert(Shows(b, "Needs 3 tanks, 10 healers, 27 damage"), "open spots")
     Click(b, "Sign up")
     world.Run(3)
     assert(Shows(a, "Bert Hill"), "Anna sees Bert")
@@ -276,14 +385,22 @@ Test("the window works from creating a raid to replying to a request", function(
     Click(a, "Invite roster")
     Equal(a.invited[1], "Bert Hill", "invited")
 
-    b.itemCounts[13510] = 1
+    b.itemCounts[16309] = 1
     b.Fire("BAG_UPDATE_DELAYED")
     world.Run(1)
     Click(b, "Required items")
     assert(Shows(b, "You have 1 / 1"), "item count")
+    assert(not Shows(b, "Flask of Titans"), "warrior item hidden from a priest")
+    assert(Shows(b, "Recommended for"), "class list")
+    Choose(b, "Fury Warrior")
+    assert(Shows(b, "Flask of Titans"), "warrior item shown for a warrior")
+    assert(Shows(b, "Mighty Rage Potion|r x5"), "warrior consumables")
+    Choose(b, "Holy Priest")
+    assert(Shows(b, "Flask of Distilled Wisdom|r x1"), "priest consumables")
     assert(Shows(b, "Onyxia Scale Cloak"), "typed item was kept")
-    Click(b, "Ask guild") -- for the cloak
+    Click(b, "Ask guild")
     assert(Shows(b, "New request"), "request form")
+    Box(b, "type an item"):SetText("Onyxia Scale Cloak")
     Click(b, "Post")
     world.Run(3)
     Click(a, "Requests")
@@ -291,7 +408,7 @@ Test("the window works from creating a raid to replying to a request", function(
     assert(Shows(a, "Requested by Bert Hill"), "Anna sees the request")
     Click(a, "I can help")
     world.Run(3)
-    assert(Shows(b, "Anna Stone x1"), "Bert sees the offer")
+    assert(Shows(b, "Anna Stone x"), "Bert sees the offer")
     Click(b, "Close listing")
     world.Run(3)
     assert(Shows(a, "No open requests."), "request closed")

@@ -26,7 +26,8 @@ read_globals = {
     -- Functions
     "ButtonFrameTemplate_HidePortrait", "ClearCursor", "CreateDataProvider", "CreateFrame",
     "CreateScrollBoxListLinearView", "GameTooltip_Hide", "GetCursorInfo", "GetCursorPosition",
-    "GetGuildInfo", "GetNormalizedRealmName", "GetNumGroupMembers", "GetRealmName",
+    "GetGuildInfo", "GetGuildRosterInfo", "GetNumGuildMembers", "GuildControlGetNumRanks",
+    "GuildControlGetRankName", "GetNormalizedRealmName", "GetNumGroupMembers", "GetRealmName",
     "GetServerTime", "GetTime", "InCombatLockdown", "IsInGroup", "IsInGuild", "IsInRaid",
     "IsModifiedClick", "PanelTemplates_SetNumTabs", "PanelTemplates_SetTab",
     "PanelTemplates_TabResize", "StaticPopup_ShowCustomGenericConfirmation", "UnitClass",

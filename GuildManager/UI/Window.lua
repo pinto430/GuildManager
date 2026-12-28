@@ -88,7 +88,10 @@ local function CreateWindow()
     -- Bag contents matter for the required items pane.
     frame:RegisterEvent("BAG_UPDATE_DELAYED")
     frame:SetScript("OnEvent", RequestRefresh)
-    frame:SetScript("OnShow", Refresh)
+    frame:SetScript("OnShow", function()
+        if IsInGuild() then C_GuildInfo.GuildRoster() end -- notices promotions
+        Refresh()
+    end)
     return frame
 end
 

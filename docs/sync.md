@@ -55,6 +55,14 @@ realm, and messages arrive from `First Surname`. The addon uses the full name ev
 Saved data is per account, because per-character files are shared by characters with the
 same first name.
 
+## Raid permissions
+
+The guild master's choice is a record like any other. Each addon checks a raid's author
+against the guild roster and hides raids from ranks without permission, so changing your own
+copy of the addon doesn't help. Settings count only if their author is guild master now.
+Hidden raids are still stored and passed on. That keeps everyone's records equal, and makes
+them appear if permission is given later. If the roster can't be read, nothing is hidden.
+
 ## Trust
 
 A record's ID contains its author, and the addon only edits your own records. But members

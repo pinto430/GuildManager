@@ -3,7 +3,16 @@
 Versions follow [Semantic Versioning](https://semver.org/). Keep the top entry in step
 with `## Version` in [GuildManager.toc](GuildManager/GuildManager.toc).
 
-## 0.1.0 - unreleased
+## 0.2.0 - unreleased
+
+- Raid profiles for Barrow Deeps, Hyjal Summit and Onyxia's Lair, with default spots and
+  required items.
+- Recommended consumables for all 28 specs, shown next to what you have.
+- Required items can be for everyone, a role or a class.
+- Only chosen guild ranks can create raids. The guild master sets this under Permissions.
+- Not compatible with 0.1.0: the two versions ignore each other.
+
+## 0.1.0
 
 First version. Not yet tested in the game.
 

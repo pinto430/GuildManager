@@ -108,7 +108,9 @@ local function UpdateGuild()
     ns.guildKey = key
     ns.guildName = guildName or nil
     ns.Store.Open(key)
+    ns.Permissions.Reset()
     if key then
+        ns.Permissions.UpdateRoster()
         ns.Sync.Start()
     else
         ns.Sync.Stop()
@@ -134,6 +136,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
         end
         GuildManagerDB.guilds = GuildManagerDB.guilds or {}
         GuildManagerDB.names = GuildManagerDB.names or {}
+        GuildManagerDB.specs = GuildManagerDB.specs or {}
         ns.db = GuildManagerDB
         ns.RegisterSettings()
         ns.UpdateMinimapButton()
@@ -147,6 +150,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
         UpdateGuild()
     elseif loggedIn and (event == "PLAYER_GUILD_UPDATE" or event == "GUILD_ROSTER_UPDATE") then
         UpdateGuild()
+        if event == "GUILD_ROSTER_UPDATE" then ns.Permissions.UpdateRoster() end
     end
 end)
 

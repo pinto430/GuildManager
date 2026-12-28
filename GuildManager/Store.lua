@@ -25,8 +25,8 @@ local records -- [id] = record, for the current guild
 local digestCache
 
 -- cleanData returns a checked copy of a record's contents, or nil if they are invalid.
-function Store.DefineKind(kind, isChild, cleanData)
-    kinds[kind] = { isChild = isChild, cleanData = cleanData }
+function Store.DefineKind(kind, isChild, cleanData, maxLifetime)
+    kinds[kind] = { isChild = isChild, cleanData = cleanData, maxLifetime = maxLifetime or MAX_LIFETIME }
 end
 
 local function Hash(text)
@@ -60,7 +60,7 @@ local function CheckRecord(record)
     local revision = ns.CleanInteger(record.r, 0, 2 ^ 40)
     local expiry = ns.CleanInteger(record.e, 0, 2 ^ 40)
     if not revision or revision < 1 or revision > now + ns.DAY then return nil end
-    if not expiry or expiry <= now or expiry > now + MAX_LIFETIME then return nil end
+    if not expiry or expiry <= now or expiry > now + kind.maxLifetime then return nil end
 
     local data = {}
     if not record.x then

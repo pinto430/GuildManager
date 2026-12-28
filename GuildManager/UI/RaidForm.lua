@@ -1,14 +1,9 @@
 -- Form for creating or editing a raid.
 local _, ns = ...
 
-local UI, Raids = ns.UI, ns.Raids
+local UI, Raids, Profiles = ns.UI, ns.Raids, ns.Profiles
 
-local SIZE_PRESETS = {
-    { size = 10, T = 2, H = 3, D = 5 },
-    { size = 20, T = 2, H = 5, D = 13 },
-    { size = 40, T = 4, H = 10, D = 26 },
-}
-local DEFAULT_PRESET = SIZE_PRESETS[2]
+local OTHER = "other" -- a raid without a profile
 local DEFAULT_HOUR = 20
 
 -- Moves a time by whole days or minutes. Moving by days keeps the local hour the same
@@ -22,6 +17,15 @@ local function Shift(timestamp, days, minutes)
         moved = moved + difference * 3600
     end
     return moved
+end
+
+-- True for an empty title or one filled in from a profile, so it's safe to replace.
+local function IsDefaultTitle(title)
+    if title == "" then return true end
+    for _, profile in ipairs(Profiles.RAIDS) do
+        if title == profile.name then return true end
+    end
+    return false
 end
 
 local function DefaultStart()
@@ -58,8 +62,15 @@ function ns.CreateRaidForm(parent, onDone)
 
     local titleLabel = UI.Label(form, "Raid")
     titleLabel:SetPoint("TOPLEFT", 10, -46)
-    form.title = UI.EditBox(form, 380, "For example: Molten Core", 60)
-    form.title:SetPoint("TOPLEFT", 90, -40)
+    local choices = {}
+    for _, profile in ipairs(Profiles.RAIDS) do
+        table.insert(choices, { key = profile.key, name = ("%s (%d)"):format(profile.name, profile.size) })
+    end
+    table.insert(choices, { key = OTHER, name = "Other" })
+    form.profile = UI.Dropdown(form, 150, choices, function(key) form:ApplyProfile(Profiles.Raid(key)) end)
+    form.profile:SetPoint("TOPLEFT", 88, -38)
+    form.title = UI.EditBox(form, 210, "Name shown in the list", 60)
+    form.title:SetPoint("TOPLEFT", 260, -40)
 
     -- Spots per role
     local spotsLabel = UI.Label(form, "Spots")
@@ -74,14 +85,10 @@ function ns.CreateRaidForm(parent, onDone)
         form.counts[role.key] = box
         x = x + 92
     end
-    local function ApplyPreset(preset)
+    local function SetSpots(preset)
         for _, role in ipairs(Raids.ROLES) do
             form.counts[role.key]:SetText(tostring(preset[role.key]))
         end
-    end
-    for index, preset in ipairs(SIZE_PRESETS) do
-        local button = UI.Button(form, tostring(preset.size), 34, function() ApplyPreset(preset) end)
-        button:SetPoint("TOPLEFT", x + 4 + (index - 1) * 36, -69)
     end
 
     -- Date and time
@@ -112,18 +119,21 @@ function ns.CreateRaidForm(parent, onDone)
     form.notes:SetPoint("TOPLEFT", 90, -156)
 
     -- Required items
-    local itemsLabel = UI.Label(form, "Required items per player")
+    local itemsLabel = UI.Label(form, "Required items per player, on top of the class lists")
     itemsLabel:SetPoint("TOPLEFT", 10, -192)
-    form.itemBox = UI.ItemBox(form, 280)
+    form.itemBox = UI.ItemBox(form, 200)
     form.itemBox:SetPoint("TOPLEFT", 16, -208)
     form.quantity = UI.NumberBox(form, 40, 4)
     form.quantity:SetPoint("LEFT", form.itemBox, "RIGHT", 14, 0)
+    form.audience = UI.Dropdown(form, 110, Profiles.AUDIENCES)
+    form.audience:SetPoint("LEFT", form.quantity, "RIGHT", 10, 0)
     local add = UI.Button(form, "Add", 60, function() form:AddItem() end)
-    add:SetPoint("LEFT", form.quantity, "RIGHT", 8, 0)
+    add:SetPoint("LEFT", form.audience, "RIGHT", 8, 0)
 
     form.itemList = UI.List(form, 24, CreateItemRow(form), function(row, entry)
         row.icon:SetTexture(UI.ItemIcon(entry.item))
-        row.text:SetText(("%s x%d"):format(UI.ItemName(entry.item), entry.item.q))
+        row.text:SetText(("%s x%d  |cff888888%s|r"):format(UI.ItemName(entry.item), entry.item.q,
+            Profiles.Audience(entry.item.f or "ALL").name))
     end)
     form.itemList:SetPoint("TOPLEFT", 10, -236)
     form.itemList:SetPoint("BOTTOMRIGHT", -10, 40)
@@ -136,6 +146,29 @@ function ns.CreateRaidForm(parent, onDone)
     form.error:SetPoint("BOTTOMLEFT", 10, 14)
     form.error:SetPoint("BOTTOMRIGHT", -204, 14)
 
+    -- Fills in a raid's defaults. Items the leader added stay; ones from the previous
+    -- profile are replaced.
+    function form:ApplyProfile(profile)
+        if not profile then return end
+        if IsDefaultTitle(self.title:GetText()) then self.title:SetText(profile.name) end
+        SetSpots(profile)
+        local kept, present = {}, {}
+        for _, item in ipairs(self.items) do
+            if not item.isDefault then
+                table.insert(kept, item)
+                if item.i and not item.f then present[item.i] = true end
+            end
+        end
+        for _, item in ipairs(Profiles.RaidItems(profile)) do
+            if not present[item.i] and #kept < Raids.MAX_ITEMS then
+                item.isDefault = true
+                table.insert(kept, item)
+            end
+        end
+        self.items = kept
+        self:RefreshItems()
+    end
+
     function form:RefreshTime()
         self.when:SetText(ns.FormatTime(self.start) .. "  |cff888888(your local time)|r")
     end
@@ -145,7 +178,7 @@ function ns.CreateRaidForm(parent, onDone)
         for index, item in ipairs(self.items) do
             entries[index] = { index = index, item = item }
         end
-        self.itemList:SetItems(entries, "Nothing required yet. Add flasks, potions, resist gear and so on.")
+        self.itemList:SetItems(entries, "Nothing extra. Everyone still sees the recommended list for their class.")
     end
 
     function form:AddItem()
@@ -159,7 +192,11 @@ function ns.CreateRaidForm(parent, onDone)
             return false
         end
         self.error:SetText("")
-        table.insert(self.items, { i = itemID, n = name, q = math.max(1, self.quantity:GetNumber()) })
+        local audience = self.audience.value
+        table.insert(self.items, {
+            i = itemID, n = name, q = math.max(1, self.quantity:GetNumber()),
+            f = audience ~= "ALL" and audience or nil,
+        })
         self.itemBox:SetItem(nil, "")
         self.quantity:SetText("1")
         self:RefreshItems()
@@ -172,10 +209,17 @@ function ns.CreateRaidForm(parent, onDone)
         self.title:SetText(raid and raid.d.t or "")
         self.notes:SetText(raid and raid.d.n or "")
         self.start = raid and raid.d.s or DefaultStart()
-        ApplyPreset(raid and raid.d or DEFAULT_PRESET)
         self.items = {}
-        for _, item in ipairs(raid and raid.d.c or {}) do
-            table.insert(self.items, { i = item.i, n = item.n, q = item.q })
+        self.audience:SetValue("ALL")
+        if raid then
+            SetSpots(raid.d)
+            for _, item in ipairs(raid.d.c) do
+                table.insert(self.items, { i = item.i, n = item.n, q = item.q, f = item.f })
+            end
+            self.profile:SetValue(Profiles.Raid(raid.d.pf) and raid.d.pf or OTHER)
+        else
+            self.profile:SetValue(Profiles.RAIDS[1].key)
+            self:ApplyProfile(Profiles.RAIDS[1])
         end
         self.itemBox:SetItem(nil, "")
         self.quantity:SetText("1")
@@ -186,6 +230,10 @@ function ns.CreateRaidForm(parent, onDone)
     end
 
     function form:Save()
+        if not ns.Permissions.CanCreateRaids(ns.me) then
+            self.error:SetText("Your guild rank can't create raids.")
+            return
+        end
         local title = ns.CleanText(self.title:GetText(), 60)
         if title == "" then
             self.error:SetText("Give the raid a name.")
@@ -202,6 +250,7 @@ function ns.CreateRaidForm(parent, onDone)
         if pendingItem and not self:AddItem() then return end
 
         local data = { t = title, s = self.start, n = self.notes:GetText(), c = self.items }
+        if self.profile.value ~= OTHER then data.pf = self.profile.value end
         for _, role in ipairs(Raids.ROLES) do
             data[role.key] = self.counts[role.key]:GetNumber()
         end

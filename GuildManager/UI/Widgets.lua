@@ -44,19 +44,24 @@ function UI.NumberBox(parent, width, digits)
     return box
 end
 
--- options: list of { key, name }.
+-- options: list of { key, name }, or { title } for a heading. Long lists scroll.
 function UI.Dropdown(parent, width, options, onChange)
     local dropdown = CreateFrame("DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
     dropdown:SetWidth(width)
-    dropdown.value = options[1].key
+    dropdown.value = options[1].key or options[2].key
     dropdown:SetupMenu(function(_, root)
+        if #options > 15 then root:SetScrollMode(400) end
         for _, option in ipairs(options) do
-            root:CreateRadio(option.name, function(key)
-                return dropdown.value == key
-            end, function(key)
-                dropdown.value = key
-                if onChange then onChange(key) end
-            end, option.key)
+            if option.title then
+                root:CreateTitle(option.title)
+            else
+                root:CreateRadio(option.name, function(key)
+                    return dropdown.value == key
+                end, function(key)
+                    dropdown.value = key
+                    if onChange then onChange(key) end
+                end, option.key)
+            end
         end
     end)
     function dropdown:SetValue(key)

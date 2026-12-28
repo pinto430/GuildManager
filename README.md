@@ -3,15 +3,19 @@
 A World of Warcraft: Forever addon for planning guild raids and trading within the guild.
 Data is shared directly between guild members who have the addon.
 
-**Status:** 0.1.0. The sync logic is tested in simulation, but nothing has been tested in
+**Status:** 0.2.0. The sync logic is tested in simulation, but nothing has been tested in
 the game yet. See [First test in game](#first-test-in-game).
 
 ## Features
 
 - **Raids:** date and time, spots for tanks, healers and damage, notes, and a live count of
   open spots. Members sign up with a role and a note. The leader confirms, benches and invites.
-- **Required items:** each raid lists what to bring. You see how many you have, bank
-  included, and can ask the guild for what's missing.
+- **Raid profiles:** choosing Barrow Deeps, Hyjal Summit or Onyxia's Lair fills in the spots
+  and required items. Leaders can change everything.
+- **Required items:** what the leader requires (from everyone, a role or a class), plus
+  recommended consumables for your spec. You see how many you have, bank included, and can
+  ask the guild for what's missing.
+- **Permissions:** the guild master chooses which ranks can create raids.
 - **For sale** and **Requests:** post an item with quantity, price and note. Others reply
   with how many they want or can supply.
 - **Sync:** at login, right after every change, and every few minutes.
@@ -31,7 +35,9 @@ the game yet. See [First test in game](#first-test-in-game).
 - **Sync pauses inside dungeons, raids and PvP matches.** The game blocks addon messages
   there. It catches up when you leave.
 - Trial accounts can't send addon messages, so they can read but not post.
-- Any guild member can create raids. Only the author can edit or cancel a post.
+- Until the guild master chooses, only they and the rank directly below can create raids.
+- If a rank loses permission, its existing raids are hidden for everyone.
+- Only the author can edit or cancel a post.
 - Posts belong to a character, not an account.
 - Raids disappear 12 hours after they start, and listings after 14 days.
 
@@ -46,6 +52,7 @@ then restart the game.
 GuildManager/   the addon; this folder is what the game loads
 tests/          simulated guild with several clients
 docs/sync.md    how syncing works, and why
+docs/raids.md   where the raid defaults come from, and how to update them
 scripts/        link.ps1 links the addon into the game folder
 ```
 
@@ -70,5 +77,7 @@ The simulation can't check layout or real game behaviour. With `/console scriptE
 2. Shift-click and drag an item into the item box, including a stack.
 3. With a second guild member on the addon: check that a new raid appears for both within
    seconds, and that names show as "First Surname".
-4. Log one out, change something on the other, log back in, and wait about 30 seconds.
-5. Enter a dungeon: `/gman status` should say sync is paused. Leave, and check it catches up.
+4. As guild master, turn a rank on and off under Permissions, and check that a member of that
+   rank gains and loses the New raid button.
+5. Log one out, change something on the other, log back in, and wait about 30 seconds.
+6. Enter a dungeon: `/gman status` should say sync is paused. Leave, and check it catches up.

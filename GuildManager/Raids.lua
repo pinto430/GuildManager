@@ -4,7 +4,7 @@ local _, ns = ...
 local Raids = {}
 ns.Raids = Raids
 
-local Store = ns.Store
+local Store, Profiles, Permissions = ns.Store, ns.Profiles, ns.Permissions
 
 Raids.ROLES = {
     { key = "T", name = "Tank", plural = "tanks", atlas = "UI-LFG-RoleIcon-Tank-Micro" },
@@ -25,20 +25,26 @@ function Raids.Role(key)
     return roleByKey[key]
 end
 
--- Raid contents: t title, s start time, T/H/D wanted per role, n notes, c required items,
+-- Raid contents: t title, pf profile (see Profiles.lua), s start time, T/H/D wanted per role,
+-- n notes, c required items (f = who for: a role or class, or nil for everyone),
 -- pk the leader's picks: [player] = "c" (confirmed) or "b" (benched).
 Store.DefineKind("R", false, function(data)
     local title = ns.CleanText(data.t, 60)
     local start = ns.CleanInteger(data.s, 1, 2 ^ 40)
     if title == "" or not start then return nil end
     local clean = { t = title, s = start, n = ns.CleanText(data.n, 250), c = {}, pk = {} }
+    clean.pf = type(data.pf) == "string" and #data.pf <= 20 and data.pf:match("^%l+$") or nil
     for _, role in ipairs(Raids.ROLES) do
         clean[role.key] = ns.CleanInteger(data[role.key], 0, 40) or 0
     end
     if type(data.c) == "table" then
         for index = 1, Raids.MAX_ITEMS do
             local item = ns.CleanItem(data.c[index])
-            if item then table.insert(clean.c, item) end
+            if item then
+                local audience = data.c[index].f
+                item.f = audience ~= "ALL" and Profiles.Audience(audience) and audience or nil
+                table.insert(clean.c, item)
+            end
         end
     end
     if type(data.pk) == "table" then
@@ -65,8 +71,12 @@ Store.DefineKind("S", true, function(data)
     }
 end)
 
+-- Raids by people whose rank can create them, soonest first.
 function Raids.List()
-    local list = Store.List("R")
+    local list = {}
+    for _, raid in ipairs(Store.List("R")) do
+        if Permissions.CanCreateRaids(raid.a) then table.insert(list, raid) end
+    end
     table.sort(list, function(a, b)
         if a.d.s ~= b.d.s then return a.d.s < b.d.s end
         return a.id < b.id
@@ -76,6 +86,7 @@ end
 
 -- Creates a raid, or updates our own when an ID is given.
 function Raids.Save(id, data)
+    if not Permissions.CanCreateRaids(ns.me) then return nil end
     local old = id and Store.Get(id)
     data.pk = old and old.d.pk or {}
     return Store.Put("R", id or Store.NewId(), nil, data, (tonumber(data.s) or 0) + KEEP_AFTER_START)

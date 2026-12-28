@@ -91,6 +91,9 @@ function METHOD.SetText(o, text)
 end
 function METHOD.GetText(o) return o._text end
 function METHOD.GetNumber(o) return tonumber(o._text) or 0 end
+function METHOD.SetChecked(o, checked) o._checked = checked end
+function METHOD.GetChecked(o) return o._checked end
+function METHOD.SetEnabled(o, enabled) o._disabled = not enabled end
 function METHOD.GetWidth() return 100 end
 function METHOD.GetHeight() return 100 end
 function METHOD.GetCenter() return 0, 0 end
@@ -100,7 +103,7 @@ function METHOD.CreateFontString(o) return o._client.NewFrame("FontString", o) e
 function METHOD.SetupMenu(o, generator) o._menu = generator o:GenerateMenu() end
 function METHOD.GenerateMenu(o)
     o._radios = {}
-    o._menu(o, { CreateRadio = function(_, text, isSelected, select, data)
+    o._menu(o, { SetScrollMode = function() end, CreateTitle = function() end, CreateRadio = function(_, text, isSelected, select, data)
         isSelected(data)
         o._radios[text] = function() select(data) end
     end })
@@ -128,11 +131,34 @@ METHODS.__index = function(_, key)
 end
 
 function wow.NewWorld()
-    local world = { now = 1800000000, clients = {}, mail = {}, sent = 0, lossRate = 0, lost = 0, byType = {} }
+    local world = { now = 1800000000, clients = {}, mail = {}, sent = 0, lossRate = 0, lost = 0, byType = {}, members = {} }
 
-    -- options: surname, guild, locked, db (saved data)
+    world.ranks = { "Guild Master", "Officer", "Member" }
+
+    function world.UpdateRoster()
+        for _, client in ipairs(world.clients) do
+            if client.online then client.Fire("GUILD_ROSTER_UPDATE") end
+        end
+    end
+
+    -- Also used to promote or demote. rank is 1 for the guild master.
+    function world.SetRank(name, rank)
+        for _, member in ipairs(world.members) do
+            if member.name == name then member.rank = rank return end
+        end
+        table.insert(world.members, { name = name, rank = rank })
+    end
+
+    local function RankOf(name)
+        for _, member in ipairs(world.members) do
+            if member.name == name then return member.rank end
+        end
+    end
+
+    -- options: rank (default 2, which can create raids), class, guild, locked, db (saved data)
     function world.Join(name, options)
         options = options or {}
+        if options.rank or not RankOf(name) then world.SetRank(name, options.rank or 2) end
         local client = {
             name = name, locked = options.locked or false, online = true, events = {}, timers = {},
             frames = {}, prints = {}, tokens = 10, throttled = 0, missingGlobals = {}, writes = {},
@@ -165,12 +191,22 @@ function wow.NewWorld()
             hooksecurefunc = function(target, fn) client.hooks = client.hooks or {} client.hooks[target] = fn end,
             UnitName = function() return first, surname end,
             UnitGUID = function() return "Player-" .. name end,
-            UnitClass = function() return "Warrior", "WARRIOR" end,
+            UnitClass = function() return "", options.class or "WARRIOR" end,
             UnitIsGroupLeader = function() return true end,
             GetNormalizedRealmName = function() return "Azeroth" end,
             GetRealmName = function() return "Azeroth" end,
             IsInGuild = function() return options.guild ~= false end,
-            GetGuildInfo = function() return "Test Guild" end,
+            GetGuildInfo = function()
+                local rank = RankOf(name)
+                return "Test Guild", world.ranks[rank], rank - 1
+            end,
+            GetNumGuildMembers = function() return #world.members end,
+            GetGuildRosterInfo = function(index)
+                local member = world.members[index]
+                return member.name, world.ranks[member.rank], member.rank - 1
+            end,
+            GuildControlGetNumRanks = function() return #world.ranks end,
+            GuildControlGetRankName = function(rank) return world.ranks[rank] end,
             IsInGroup = function() return false end, IsInRaid = function() return false end,
             GetNumGroupMembers = function() return 0 end, InCombatLockdown = function() return false end,
             C_GuildInfo = { GuildRoster = function() end },
@@ -291,6 +327,7 @@ function wow.NewWorld()
         client.Fire("ADDON_LOADED", ADDON)
         client.Fire("PLAYER_LOGIN")
         table.insert(world.clients, client)
+        world.UpdateRoster()
         return client
     end
 
