@@ -252,6 +252,22 @@ Test("only allowed ranks can create raids, whatever their own addon says", funct
     AssertInSync(world)
 end)
 
+Test("the Fire-Rabbit rank can always create raids", function()
+    for _, rankName in ipairs({ "Fire-Rabbit", "fire rabbit" }) do
+        local world = wow.NewWorld()
+        world.ranks[4] = rankName
+        local master = world.Join("Gina Master", { rank = 1 })
+        local rabbit = world.Join("Rory Rabbit", { rank = 4 })
+        world.Run(20)
+        master.ns.Permissions.SetRank(4, false)
+        world.Run(5)
+        assert(PlanRaid(rabbit, "Allowed"), rankName)
+        world.Run(5)
+        Equal(#master.ns.Raids.List(), 1, "raids the guild master sees")
+        Equal(rabbit.ns.Permissions.CanEdit(), false, "can change permissions")
+    end
+end)
+
 Test("permission settings reach new members, and a fake copy is ignored", function()
     local world = wow.NewWorld()
     local master, fake = world.Join("Gina Master", { rank = 1 }), world.Join("Fay Fake", { rank = 3 })

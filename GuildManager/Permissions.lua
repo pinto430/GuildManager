@@ -14,6 +14,8 @@ local Store = ns.Store
 local GUILD_MASTER = 1
 local MAX_RANKS = 10
 local DEFAULT_RANKS = { [2] = true } -- until the guild master chooses
+-- Ranks that can always create raids, by name: lower case, with - for spaces.
+local ALWAYS_ALLOWED = { ["fire-rabbit"] = true }
 local LIFETIME = 365 * ns.DAY
 local RENEW_BELOW = 300 * ns.DAY
 
@@ -43,6 +45,13 @@ local function RankOf(name)
     return name == ns.me and MyRank() or ranks[name]
 end
 
+-- The guild master and the ranks named above can't be turned off.
+local function IsAlwaysAllowed(rank)
+    if rank == GUILD_MASTER then return true end
+    local name = GuildControlGetRankName(rank)
+    return name ~= nil and ALWAYS_ALLOWED[strtrim(name):lower():gsub("[%s%-]+", "-")] == true
+end
+
 local function CurrentSettings()
     local newest
     for _, record in ipairs(Store.List("G")) do
@@ -55,7 +64,7 @@ local function CurrentSettings()
     return newest
 end
 
--- [rank] = true. The guild master is always allowed and not listed.
+-- [rank] = true, as chosen by the guild master. Ranks that are always allowed aren't listed.
 function Permissions.AllowedRanks()
     local settings = CurrentSettings()
     if not settings then return DEFAULT_RANKS end
@@ -69,7 +78,7 @@ function Permissions.CanCreateRaids(name)
     -- While the roster is still loading, don't hide anything. After that, an unknown
     -- name is someone who left the guild.
     if not rank then return not isComplete end
-    return rank == GUILD_MASTER or Permissions.AllowedRanks()[rank] == true
+    return IsAlwaysAllowed(rank) or Permissions.AllowedRanks()[rank] == true
 end
 
 function Permissions.CanEdit()
@@ -92,14 +101,16 @@ function Permissions.SetRank(rank, isAllowed)
     Save(allowed)
 end
 
--- List of { rank, name, allowed }.
+-- List of { rank, name, allowed, locked }. Locked ranks are always allowed.
 function Permissions.Ranks()
     local list, allowed = {}, Permissions.AllowedRanks()
     for rank = 1, math.min(GuildControlGetNumRanks() or 0, MAX_RANKS) do
+        local locked = IsAlwaysAllowed(rank)
         table.insert(list, {
             rank = rank,
+            locked = locked,
             name = GuildControlGetRankName(rank) or ("Rank " .. rank),
-            allowed = rank == GUILD_MASTER or allowed[rank] == true,
+            allowed = locked or allowed[rank] == true,
         })
     end
     return list

@@ -41,7 +41,7 @@ function ns.CreatePermissionPane(parent, onClose)
             box.rank = entry.rank
             box.label:SetText(entry.name)
             box:SetChecked(entry.allowed)
-            box:SetEnabled(canEdit and entry.rank ~= 1) -- the guild master always can
+            box:SetEnabled(canEdit and not entry.locked)
             box:Show()
         end
         for index = #ranks + 1, #self.rows do self.rows[index]:Hide() end

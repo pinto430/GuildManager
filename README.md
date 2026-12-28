@@ -35,7 +35,8 @@ the game yet. See [First test in game](#first-test-in-game).
 - **Sync pauses inside dungeons, raids and PvP matches.** The game blocks addon messages
   there. It catches up when you leave.
 - Trial accounts can't send addon messages, so they can read but not post.
-- Until the guild master chooses, only they and the rank directly below can create raids.
+- The guild master and any rank named Fire-Rabbit can always create raids. Until the guild
+  master chooses others, so can the rank directly below them.
 - If a rank loses permission, its existing raids are hidden for everyone.
 - Only the author can edit or cancel a post.
 - Posts belong to a character, not an account.
