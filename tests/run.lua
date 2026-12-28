@@ -297,6 +297,22 @@ Test("the calendar puts raids on the right days", function()
     Equal(a.ns.Raids.Week(a.ns.Now() - 7 * DAY)[1].canPlan, false, "in the past")
 end)
 
+Test("raid times are shown in local and server time", function()
+    local world = wow.NewWorld()
+    local ns = world.Join("Anna Stone").ns
+    local day = os.date("*t", world.now + 3 * DAY)
+    local noon = world.now + 3 * DAY - (day.hour - 12) * 3600 - day.min * 60 - day.sec
+    local nextDay = os.date("%a", noon + DAY)
+    Equal(ns.FormatServerTime(noon), "12:00", "same time zone")
+    world.serverShift = 3 * 3600 + 7 -- clocks are never exactly equal
+    Equal(ns.FormatServerTime(noon), "15:00", "server ahead")
+    Equal(ns.FormatRaidTime(noon), os.date("%a %b %d, 12:00", noon) .. " your time (15:00 server time)", "both")
+    world.serverShift = -5.5 * 3600
+    Equal(ns.FormatServerTime(noon), "06:30", "server behind, half-hour zone")
+    world.serverShift = 14 * 3600
+    Equal(ns.FormatServerTime(noon), nextDay .. " 02:00", "next day on the server")
+end)
+
 Test("only allowed ranks can create raids, whatever their own addon says", function()
     local world = wow.NewWorld()
     local master = world.Join("Gina Master", { rank = 1 })
@@ -657,7 +673,7 @@ Test("the window works from creating a raid to replying to a request", function(
     Click(a, "Calendar")
     Click(a, "Next >")
     Click(a, "+ Raid")
-    assert(Shows(a, "New raid") and Shows(a, "20:00"), "form for that day")
+    assert(Shows(a, "New raid") and Shows(a, "20:00 your time (20:00 server time)"), "form for that day")
     Click(a, "Back")
     assert(Shows(b, "Needs 3 tanks, 10 healers, 27 damage"), "open spots")
     Click(b, "Sign up")

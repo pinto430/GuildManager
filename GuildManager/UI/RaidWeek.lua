@@ -5,8 +5,8 @@ local UI, Raids, Permissions = ns.UI, ns.Raids, ns.Permissions
 
 local DAYS = 7
 local COLUMN_WIDTH, GAP = 108, 3
-local CARD_HEIGHT = 54
-local MAX_CARDS = 7
+local CARD_HEIGHT = 67
+local MAX_CARDS = 5
 
 local function CreateCard(column, index, onOpen)
     local card = CreateFrame("Button", nil, column)
@@ -21,19 +21,21 @@ local function CreateCard(column, index, onOpen)
     card.time:SetPoint("TOPLEFT", 5, -5)
     card.mine = UI.Label(card, "", "GameFontHighlightSmall")
     card.mine:SetPoint("TOPRIGHT", -5, -5)
+    card.server = UI.Label(card, "", "GameFontDisableSmall")
+    card.server:SetPoint("TOPLEFT", 5, -18)
     card.title = UI.Label(card, "", "GameFontNormalSmall")
-    card.title:SetPoint("TOPLEFT", 5, -21)
-    card.title:SetPoint("TOPRIGHT", -5, -21)
+    card.title:SetPoint("TOPLEFT", 5, -34)
+    card.title:SetPoint("TOPRIGHT", -5, -34)
     card.title:SetWordWrap(false)
     card.count = UI.Label(card, "", "GameFontDisableSmall")
-    card.count:SetPoint("TOPLEFT", 5, -36)
+    card.count:SetPoint("TOPLEFT", 5, -49)
 
     card:SetScript("OnClick", function() onOpen(card.raid.id) end)
     card:SetScript("OnEnter", function()
         local raid = card.raid
         GameTooltip:SetOwner(card, "ANCHOR_RIGHT")
         GameTooltip:SetText(raid.d.t)
-        GameTooltip:AddLine(ns.FormatTime(raid.d.s), 1, 1, 1)
+        GameTooltip:AddLine(ns.FormatRaidTime(raid.d.s), 1, 1, 1)
         GameTooltip:AddLine("Led by " .. raid.a, 1, 1, 1)
         GameTooltip:AddLine(Raids.OpenText(raid), 1, 1, 1, true)
         GameTooltip:Show()
@@ -45,6 +47,8 @@ end
 local function UpdateCard(card, raid)
     card.raid = raid
     card.time:SetText(date("%H:%M", raid.d.s))
+    local server = ns.FormatServerTime(raid.d.s)
+    card.server:SetText(server and server .. " server" or "")
     card.mine:SetText(Raids.MyPlaceText(raid))
     card.title:SetText(raid.d.t)
     local filled, wanted, standby = 0, 0, 0

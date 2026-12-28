@@ -10,6 +10,7 @@ with `## Version` in [GuildManager.toc](GuildManager/GuildManager.toc).
   Players can also offer to stand by only, and leaders can move people either way.
 - A chat message when you move up from standby, or back to it.
 - History: guild raids are recorded automatically, with members, bosses killed and epic loot.
+- Raid times are shown in your own time and in server time. You still plan in your own time.
 - Not compatible with 0.2.0: the two versions ignore each other.
 
 ## 0.2.0

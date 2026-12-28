@@ -15,6 +15,7 @@ the game yet. See [First test in game](#first-test-in-game).
 - **Calendar:** planned raids a week at a time. Click a raid to open it, or plan one on a day.
 - **History:** past guild raids with members, bosses killed and epic loot, recorded
   automatically. Whoever recorded a raid can correct its loot.
+- **Times:** you plan in your own time. Everyone sees their own time and the server's.
 - **Raid profiles:** choosing Barrow Deeps, Hyjal Summit or Onyxia's Lair fills in the spots
   and required items. Leaders can change everything.
 - **Required items:** what the leader requires (from everyone, a role or a class), plus
@@ -90,6 +91,7 @@ The simulation can't check layout or real game behaviour. With `/console scriptE
 4. As guild master, turn a rank on and off under Permissions, and check that a member of that
    rank gains and loses the New raid button.
 5. Log one out, change something on the other, log back in, and wait about 30 seconds.
-6. Kill a raid boss, roll on an epic, leave, and check Raids > History about 10 seconds later
+6. Check that the server time next to a raid matches the game clock set to realm time.
+7. Kill a raid boss, roll on an epic, leave, and check Raids > History about 10 seconds later
    (up to 2 minutes if you didn't lead). Check names, winner and boss.
-7. Enter a dungeon: `/gman status` should say sync is paused. Leave, and check it catches up.
+8. Enter a dungeon: `/gman status` should say sync is paused. Leave, and check it catches up.

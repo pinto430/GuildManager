@@ -196,6 +196,12 @@ function wow.NewWorld()
 
         local api = {
             GetServerTime = function() return math.floor(world.now) end,
+            -- world.serverShift: how far the server's clock is ahead of the players'.
+            C_DateAndTime = { GetServerTimeLocal = function()
+                local now = math.floor(world.now)
+                local ahead = now - LocalTime(os.date("!*t", now))
+                return now + ahead + (world.serverShift or 0)
+            end },
             GetTime = function() return world.now - 1700000000 end,
             print = function(text) table.insert(client.prints, text) end,
             strtrim = function(text) return (text:gsub("^%s+", ""):gsub("%s+$", "")) end,

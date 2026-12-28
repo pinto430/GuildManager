@@ -175,7 +175,7 @@ function ns.CreateRaidForm(parent, onDone)
     end
 
     function form:RefreshTime()
-        self.when:SetText(ns.FormatTime(self.start) .. "  |cff888888(your local time)|r")
+        self.when:SetText(ns.FormatRaidTime(self.start))
     end
 
     function form:RefreshItems()

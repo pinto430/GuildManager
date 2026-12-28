@@ -24,7 +24,7 @@ end
 local function DescribeNew(record)
     local data = record.d
     if record.k == "R" then
-        return ("%s is planning %s, %s."):format(record.a, data.t, ns.FormatTime(data.s))
+        return ("%s is planning %s, %s."):format(record.a, data.t, ns.FormatRaidTime(data.s))
     elseif record.k == "L" then
         local action = data.ty == "s" and "is selling" or "is looking for"
         return ("%s %s %s x%d."):format(record.a, action, data.it.n, data.it.q)
@@ -40,6 +40,37 @@ end
 
 function ns.FormatTime(timestamp)
     return date("%a %b %d, %H:%M", timestamp)
+end
+
+-- How far server time is ahead of our own clock, in seconds. nil if the game can't say.
+-- Comparing the two clocks now, instead of storing time zones, stays right when both
+-- change to daylight saving time. If only one does, times after that are an hour off
+-- until it happens.
+local function ServerShift()
+    local now, onServer = ns.Now(), C_DateAndTime.GetServerTimeLocal()
+    if not onServer or math.abs(onServer - now) > ns.DAY then return nil end
+    local here, utc = date("*t", now), date("!*t", now)
+    local days = here.yday - utc.yday
+    if here.year ~= utc.year then days = here.year > utc.year and 1 or -1 end
+    local ahead = days * ns.DAY + (here.hour - utc.hour) * 3600 + (here.min - utc.min) * 60
+    -- Time zones are whole quarter hours; this removes small clock differences.
+    return math.floor((onServer - now - ahead) / 900 + 0.5) * 900
+end
+
+-- Server time as "23:00", or "Mon 02:00" if it's another day there. nil if unknown.
+function ns.FormatServerTime(timestamp)
+    local shift = ServerShift()
+    if not shift then return nil end
+    local moved = timestamp + shift
+    local isSameDay = date("%Y%m%d", moved) == date("%Y%m%d", timestamp)
+    return date(isSameDay and "%H:%M" or "%a %H:%M", moved)
+end
+
+-- A raid's start in our own time and in server time.
+function ns.FormatRaidTime(timestamp)
+    local server = ns.FormatServerTime(timestamp)
+    return ("%s your time%s"):format(ns.FormatTime(timestamp),
+        server and (" (%s server time)"):format(server) or "")
 end
 
 -- For past dates, where the year matters.
@@ -65,9 +96,10 @@ local function CheckPlaces()
             if ns.db.alerts and old and old.revision == entry.signup.r and old.place ~= entry.place then
                 if entry.place == "going" then
                     ns.Print(("You moved up from standby and now have a spot in %s, %s."):format(
-                        raid.d.t, ns.FormatTime(raid.d.s)))
+                        raid.d.t, ns.FormatRaidTime(raid.d.s)))
                 elseif entry.place == "standby" then
-                    ns.Print(("You are now on standby for %s, %s."):format(raid.d.t, ns.FormatTime(raid.d.s)))
+                    ns.Print(("You are now on standby for %s, %s."):format(
+                        raid.d.t, ns.FormatRaidTime(raid.d.s)))
                 end
             end
         end
