@@ -11,7 +11,7 @@ Raids.ROLES = {
     { key = "H", name = "Healer", plural = "healers", atlas = "UI-LFG-RoleIcon-Healer-Micro" },
     { key = "D", name = "Damage", plural = "damage", atlas = "UI-LFG-RoleIcon-DPS-Micro" },
 }
-Raids.STATUS_NAMES = { y = "Signed up", m = "Maybe", n = "Can't come" }
+Raids.STATUS_NAMES = { y = "Signed up", s = "Standby only", m = "Maybe", n = "Can't come" }
 Raids.MAX_ITEMS = 15
 Raids.MAX_DAYS_AHEAD = 60
 
@@ -27,7 +27,7 @@ end
 
 -- Raid contents: t title, pf profile (see Profiles.lua), s start time, T/H/D wanted per role,
 -- n notes, c required items (f = who for: a role or class, or nil for everyone),
--- pk the leader's picks: [player] = "c" (confirmed) or "b" (benched).
+-- pk the leader's picks: [player] = "c" (confirmed) or "b" (standby).
 Store.DefineKind("R", false, function(data)
     local title = ns.CleanText(data.t, 60)
     local start = ns.CleanInteger(data.s, 1, 2 ^ 40)
@@ -59,7 +59,8 @@ Store.DefineKind("R", false, function(data)
     return clean
 end)
 
--- Sign-up contents: ro role, st status (y/m/n), c class, n note,
+-- Sign-up contents: ro role, st status (y yes, s standby only, m maybe, n no), c class, n note,
+-- t when they joined the line for this role, which decides who gets a spot,
 -- at the start time they agreed to, so a rescheduled raid can ask again.
 Store.DefineKind("S", true, function(data)
     if not roleByKey[data.ro] or not Raids.STATUS_NAMES[data.st] then return nil end
@@ -68,6 +69,7 @@ Store.DefineKind("S", true, function(data)
         c = type(data.c) == "string" and data.c:match("^%u+$") and data.c:sub(1, 20) or nil,
         n = ns.CleanText(data.n, 80),
         at = ns.CleanInteger(data.at, 0, 2 ^ 40) or 0,
+        t = ns.CleanInteger(data.t, 0, 2 ^ 40),
     }
 end)
 
@@ -106,10 +108,15 @@ function Raids.MySignup(raid)
 end
 
 function Raids.SignUp(raid, role, status, note)
+    -- Changing a note keeps your place in line; changing role or status doesn't.
+    local old, joined = Raids.MySignup(raid), ns.Now()
+    if old and old.d.ro == role and old.d.st == status then
+        joined = old.d.t or old.r
+    end
     -- Kept well past the start, in case the raid is moved later.
     local expiry = math.max(raid.d.s, ns.Now()) + 30 * ns.DAY
     return Store.Put("S", raid.id .. ":" .. ns.me, raid.id, {
-        ro = role, st = status, c = ns.myClass, n = note, at = raid.d.s,
+        ro = role, st = status, c = ns.myClass, n = note, at = raid.d.s, t = joined,
     }, expiry)
 end
 
@@ -117,7 +124,7 @@ function Raids.Withdraw(raid)
     Store.Delete(raid.id .. ":" .. ns.me)
 end
 
--- pick is "c" (confirmed), "b" (benched) or nil.
+-- pick is "c" (confirmed), "b" (standby) or nil to decide by sign-up order.
 function Raids.SetPick(raid, name, pick)
     if not Raids.IsMine(raid) then return end
     local data = {}
@@ -128,10 +135,60 @@ function Raids.SetPick(raid, name, pick)
     Store.Put("R", raid.id, nil, data, raid.e)
 end
 
-local STATUS_ORDER = { y = 1, m = 2, n = 3 }
+local PLACE_ORDER = { going = 1, standby = 2, maybe = 3, no = 4 }
 local ROLE_ORDER = { T = 1, H = 2, D = 3 }
 
--- Everyone who answered, as { signup, pick, outdated }, in display order.
+-- Earlier sign-ups come first. A join time can't be later than the record itself.
+local function ByJoinTime(a, b)
+    if a.joined ~= b.joined then return a.joined < b.joined end
+    return a.name < b.name
+end
+
+-- Gives out the spots of each role. Confirmed players always get one, then sign-ups in
+-- order. The rest are on standby: people who found the role full, then those who only
+-- offered to stand by, then those the leader moved there. When someone drops out, the
+-- next one moves up by itself, because every addon works this out from the same records.
+local function AssignPlaces(raid, roster)
+    -- A raid without any numbers has no limits.
+    local isOpen = raid.d.T + raid.d.H + raid.d.D == 0
+    for _, role in ipairs(Raids.ROLES) do
+        local lines, free = { {}, {}, {} }, raid.d[role.key]
+        for _, entry in ipairs(roster) do
+            local status = entry.signup.d.st
+            if entry.signup.d.ro == role.key then
+                if status == "m" or status == "n" then
+                    entry.place = status == "m" and "maybe" or "no"
+                elseif entry.pick == "c" then
+                    entry.place = "going"
+                    free = free - 1
+                else
+                    local line = entry.pick == "b" and 3 or status == "s" and 2 or 1
+                    table.insert(lines[line], entry)
+                end
+            end
+        end
+        local queue = 0
+        for number, line in ipairs(lines) do
+            table.sort(line, ByJoinTime)
+            for _, entry in ipairs(line) do
+                if number == 1 and (isOpen or free > 0) then
+                    entry.place = "going"
+                    free = free - 1
+                else
+                    queue = queue + 1
+                    entry.place = "standby"
+                    entry.queue = queue
+                end
+            end
+        end
+    end
+end
+
+-- Everyone who answered, in display order. Each entry has:
+--   signup, name, pick
+--   place     "going", "standby", "maybe" or "no"
+--   queue     position in the standby line for their role
+--   outdated  true if they answered before the time changed
 function Raids.Roster(raid)
     local roster = {}
     for _, signup in ipairs(Store.List("S", raid.id)) do
@@ -139,28 +196,49 @@ function Raids.Roster(raid)
             signup = signup,
             name = signup.a,
             pick = raid.d.pk[signup.a],
-            outdated = signup.d.at ~= raid.d.s, -- answered before the time changed
+            joined = math.min(signup.d.t or signup.r, signup.r),
+            outdated = signup.d.at ~= raid.d.s,
         })
     end
+    AssignPlaces(raid, roster)
     table.sort(roster, function(a, b)
-        local first, second = a.signup.d, b.signup.d
-        if first.st ~= second.st then return STATUS_ORDER[first.st] < STATUS_ORDER[second.st] end
-        if first.ro ~= second.ro then return ROLE_ORDER[first.ro] < ROLE_ORDER[second.ro] end
+        if a.place ~= b.place then return PLACE_ORDER[a.place] < PLACE_ORDER[b.place] end
+        local first, second = a.signup.d.ro, b.signup.d.ro
+        if first ~= second then return ROLE_ORDER[first] < ROLE_ORDER[second] end
+        if a.queue ~= b.queue then return a.queue < b.queue end
         return a.name < b.name
     end)
     return roster
 end
 
--- [role] = { filled, wanted, open }. Only people who are coming and not benched count.
+-- Our own roster entry, or nil if we haven't answered.
+function Raids.MyPlace(raid)
+    if not Raids.MySignup(raid) then return nil end
+    for _, entry in ipairs(Raids.Roster(raid)) do
+        if entry.name == ns.me then return entry end
+    end
+end
+
+function Raids.MyPlaceText(raid)
+    local entry = Raids.MyPlace(raid)
+    if not entry then return "" end
+    if entry.place == "going" then return "|cff40ff40Going|r" end
+    if entry.place == "standby" then return "|cffff8040Standby|r" end
+    return entry.place == "maybe" and "|cffffd100Maybe|r" or "|cff888888Not going|r"
+end
+
+-- [role] = { filled, wanted, open, standby }
 function Raids.Slots(raid)
     local slots = {}
     for _, role in ipairs(Raids.ROLES) do
-        slots[role.key] = { filled = 0, wanted = raid.d[role.key] }
+        slots[role.key] = { filled = 0, wanted = raid.d[role.key], standby = 0 }
     end
     for _, entry in ipairs(Raids.Roster(raid)) do
-        if entry.signup.d.st == "y" and entry.pick ~= "b" then
-            local slot = slots[entry.signup.d.ro]
+        local slot = slots[entry.signup.d.ro]
+        if entry.place == "going" then
             slot.filled = slot.filled + 1
+        elseif entry.place == "standby" then
+            slot.standby = slot.standby + 1
         end
     end
     for _, slot in pairs(slots) do
@@ -170,14 +248,47 @@ function Raids.Slots(raid)
 end
 
 function Raids.OpenText(raid)
-    local slots, parts = Raids.Slots(raid), {}
+    local slots, parts, standby = Raids.Slots(raid), {}, 0
     for _, role in ipairs(Raids.ROLES) do
         local open = slots[role.key].open
+        standby = standby + slots[role.key].standby
         if open > 0 then
             table.insert(parts, ("%d %s"):format(open, open == 1 and role.name:lower() or role.plural))
         end
     end
-    return parts[1] and "Needs " .. table.concat(parts, ", ") or "All spots filled"
+    if parts[1] then return "Needs " .. table.concat(parts, ", ") end
+    return standby > 0 and ("All spots filled, %d on standby"):format(standby) or "All spots filled"
+end
+
+-- The week around a time, as seven days of { time (noon), raids, isToday, canPlan }.
+function Raids.Week(anchor)
+    -- Working from noon keeps the date right across daylight saving changes.
+    local function Noon(timestamp)
+        local day = date("*t", timestamp)
+        return time({ year = day.year, month = day.month, day = day.day, hour = 12 }), day.wday
+    end
+    local byDate = {}
+    for _, raid in ipairs(Raids.List()) do
+        local key = date("%Y%m%d", raid.d.s)
+        byDate[key] = byDate[key] or {}
+        table.insert(byDate[key], raid)
+    end
+
+    local noon, weekday = Noon(anchor)
+    local offset = (weekday - (CALENDAR_FIRST_WEEKDAY or 1)) % 7
+    local today, latest = date("%Y%m%d", ns.Now()), ns.Now() + (Raids.MAX_DAYS_AHEAD - 1) * ns.DAY
+    local days = {}
+    for index = 0, 6 do
+        local dayTime = Noon(noon + (index - offset) * ns.DAY)
+        local key = date("%Y%m%d", dayTime)
+        table.insert(days, {
+            time = dayTime,
+            raids = byDate[key] or {},
+            isToday = key == today,
+            canPlan = key >= today and dayTime <= latest,
+        })
+    end
+    return days
 end
 
 local function GroupMembers()
@@ -193,7 +304,8 @@ local function GroupMembers()
     return members
 end
 
--- Invites confirmed players, or everyone who is coming if nobody has been confirmed.
+-- Invites confirmed players, or everyone with a spot if nobody has been confirmed.
+-- People on standby are never invited; confirm them first.
 -- A party only holds five, so the first click fills it and the next one makes it a raid.
 function Raids.InviteRoster(raid)
     if InCombatLockdown() then
@@ -206,7 +318,7 @@ function Raids.InviteRoster(raid)
     end
     local coming, confirmed, members = {}, {}, GroupMembers()
     for _, entry in ipairs(Raids.Roster(raid)) do
-        if entry.signup.d.st == "y" and entry.pick ~= "b" and entry.name ~= ns.me then
+        if entry.place == "going" and entry.name ~= ns.me then
             local list = entry.pick == "c" and confirmed or coming
             table.insert(list, entry.name)
         end

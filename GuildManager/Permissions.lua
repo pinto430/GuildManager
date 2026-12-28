@@ -81,6 +81,11 @@ function Permissions.CanCreateRaids(name)
     return IsAlwaysAllowed(rank) or Permissions.AllowedRanks()[rank] == true
 end
 
+-- True once the guild roster is loaded, so a rank check is a real answer.
+function Permissions.IsReady()
+    return isComplete
+end
+
 function Permissions.CanEdit()
     return MyRank() == GUILD_MASTER
 end

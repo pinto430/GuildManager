@@ -28,9 +28,14 @@ local function IsDefaultTitle(title)
     return false
 end
 
-local function DefaultStart()
-    local tomorrow = date("*t", ns.Now() + ns.DAY)
-    return time({ year = tomorrow.year, month = tomorrow.month, day = tomorrow.day, hour = DEFAULT_HOUR })
+-- The usual hour on the given day, or tomorrow. If that has passed, the next full hour.
+local function DefaultStart(day)
+    local when = date("*t", day or ns.Now() + ns.DAY)
+    local start = time({ year = when.year, month = when.month, day = when.day, hour = DEFAULT_HOUR })
+    if start <= ns.Now() then
+        start = ns.Now() - ns.Now() % 3600 + 3600
+    end
+    return start
 end
 
 local function CreateItemRow(form)
@@ -203,12 +208,13 @@ function ns.CreateRaidForm(parent, onDone)
         return true
     end
 
-    function form:Open(raid)
+    -- day is any time on the day to suggest for a new raid.
+    function form:Open(raid, day)
         self.raidID = raid and raid.id
         self.heading:SetText(raid and "Edit raid" or "New raid")
         self.title:SetText(raid and raid.d.t or "")
         self.notes:SetText(raid and raid.d.n or "")
-        self.start = raid and raid.d.s or DefaultStart()
+        self.start = raid and raid.d.s or DefaultStart(day)
         self.items = {}
         self.audience:SetValue("ALL")
         if raid then

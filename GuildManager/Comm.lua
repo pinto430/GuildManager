@@ -9,7 +9,7 @@ local _, ns = ...
 local Comm = {}
 ns.Comm = Comm
 
-local PREFIX = "GuildManager2" -- change the number if the message format changes
+local PREFIX = "GuildManager3" -- change the number if the message format changes
 local HEADER = "^(%u)(%w%w%w%w)(%x%x)(%x%x)(%x%x)" -- type, session, message, part, part count
 local PART_SIZE = 240
 local MAX_PARTS = 200

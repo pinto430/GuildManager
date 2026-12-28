@@ -63,6 +63,18 @@ copy of the addon doesn't help. Settings count only if their author is guild mas
 Hidden raids are still stored and passed on. That keeps everyone's records equal, and makes
 them appear if permission is given later. If the roster can't be read, nothing is hidden.
 
+## Raid history
+
+[History.lua](../GuildManager/History.lua) records boss kills (`ENCOUNTER_END`), the group at
+each kill, and loot from the roll history (`C_LootHistory`) and `ENCOUNTER_LOOT_RECEIVED`.
+Loot chat lines can't be used, because the game hides their text from addons inside raids. So
+master loot may be missing, and can be added by hand.
+
+- **One record per raid.** The leader shares 10 seconds after leaving, others after 1 to 2
+  minutes, and only if they saw more. If two records of a raid exist, only the fuller one is listed.
+- **A lasting copy.** Shared records expire after 90 days. Each member also keeps a copy of
+  every record they accepted, which stays even if its author loses their rank.
+
 ## Trust
 
 A record's ID contains its author, and the addon only edits your own records. But members

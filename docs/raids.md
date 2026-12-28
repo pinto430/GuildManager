@@ -27,6 +27,19 @@ Each of the 28 specs has a flask, elixirs, food, a weapon oil or stone, and poti
   (Barrow Deeps), 3 hours (Hyjal Summit) or 1 hour (Onyxia).
 - Rogue poisons, shaman weapon imbues and cheaper alternatives are not listed.
 
+## Who gets a spot
+
+For each role, in this order:
+
+1. Players the leader confirmed, even if that goes over the number of spots.
+2. Sign-ups, earliest first, until the spots are full.
+3. Standby: sign-ups that found the role full, then people who chose "Standby only", then
+   people the leader moved to standby. Only the first group moves up by itself.
+
+Changing a note keeps your place in line. Changing role or status puts you at the back. The
+result isn't stored: every addon works it out from the same records. A raid with 0 spots for
+every role has no limit. Invites only go to people with a spot.
+
 ## Adding a raid
 
 Two more raids are announced for spring 2027 and others for summer. Add an entry to

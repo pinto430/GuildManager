@@ -1,0 +1,121 @@
+-- Calendar view of the Raids tab: one week, with a column per day.
+local _, ns = ...
+
+local UI, Raids, Permissions = ns.UI, ns.Raids, ns.Permissions
+
+local DAYS = 7
+local COLUMN_WIDTH, GAP = 108, 3
+local CARD_HEIGHT = 54
+local MAX_CARDS = 7
+
+local function CreateCard(column, index, onOpen)
+    local card = CreateFrame("Button", nil, column)
+    card:SetSize(COLUMN_WIDTH - 6, CARD_HEIGHT)
+    card:SetPoint("TOP", 0, -28 - (index - 1) * (CARD_HEIGHT + 3))
+    local background = card:CreateTexture(nil, "BACKGROUND")
+    background:SetAllPoints()
+    background:SetColorTexture(1, 0.82, 0, 0.12)
+    card:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+
+    card.time = UI.Label(card, "", "GameFontHighlightSmall")
+    card.time:SetPoint("TOPLEFT", 5, -5)
+    card.mine = UI.Label(card, "", "GameFontHighlightSmall")
+    card.mine:SetPoint("TOPRIGHT", -5, -5)
+    card.title = UI.Label(card, "", "GameFontNormalSmall")
+    card.title:SetPoint("TOPLEFT", 5, -21)
+    card.title:SetPoint("TOPRIGHT", -5, -21)
+    card.title:SetWordWrap(false)
+    card.count = UI.Label(card, "", "GameFontDisableSmall")
+    card.count:SetPoint("TOPLEFT", 5, -36)
+
+    card:SetScript("OnClick", function() onOpen(card.raid.id) end)
+    card:SetScript("OnEnter", function()
+        local raid = card.raid
+        GameTooltip:SetOwner(card, "ANCHOR_RIGHT")
+        GameTooltip:SetText(raid.d.t)
+        GameTooltip:AddLine(ns.FormatTime(raid.d.s), 1, 1, 1)
+        GameTooltip:AddLine("Led by " .. raid.a, 1, 1, 1)
+        GameTooltip:AddLine(Raids.OpenText(raid), 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    card:SetScript("OnLeave", GameTooltip_Hide)
+    return card
+end
+
+local function UpdateCard(card, raid)
+    card.raid = raid
+    card.time:SetText(date("%H:%M", raid.d.s))
+    card.mine:SetText(Raids.MyPlaceText(raid))
+    card.title:SetText(raid.d.t)
+    local filled, wanted, standby = 0, 0, 0
+    for _, slot in pairs(Raids.Slots(raid)) do
+        filled, wanted, standby = filled + slot.filled, wanted + slot.wanted, standby + slot.standby
+    end
+    card.count:SetText(standby > 0 and ("%d/%d, +%d standby"):format(filled, wanted, standby)
+        or ("%d/%d"):format(filled, wanted))
+end
+
+-- onOpen(raidID) opens a raid. onCreate(day) plans one on that day.
+function ns.CreateRaidWeek(parent, onOpen, onCreate)
+    local week = CreateFrame("Frame", nil, parent)
+
+    week.heading = UI.Label(week, "", "GameFontNormalLarge")
+    week.heading:SetPoint("TOP", 0, -10)
+    local function Move(days)
+        return function()
+            week.anchor = (week.anchor or ns.Now()) + days * ns.DAY
+            week:Refresh()
+        end
+    end
+    local previous = UI.Button(week, "< Previous", 90, Move(-DAYS))
+    previous:SetPoint("TOPLEFT", 8, -6)
+    local today = UI.Button(week, "This week", 90, function()
+        week.anchor = nil -- follows the current date
+        week:Refresh()
+    end)
+    today:SetPoint("LEFT", previous, "RIGHT", 4, 0)
+    local following = UI.Button(week, "Next >", 90, Move(DAYS))
+    following:SetPoint("TOPRIGHT", -8, -6)
+
+    week.columns = {}
+    for index = 1, DAYS do
+        local column = CreateFrame("Frame", nil, week)
+        column:SetWidth(COLUMN_WIDTH)
+        column:SetPoint("TOPLEFT", 8 + (index - 1) * (COLUMN_WIDTH + GAP), -36)
+        column:SetPoint("BOTTOMLEFT", 8 + (index - 1) * (COLUMN_WIDTH + GAP), 8)
+        column.background = column:CreateTexture(nil, "BACKGROUND")
+        column.background:SetAllPoints()
+        column.name = UI.Label(column, "", "GameFontNormalSmall")
+        column.name:SetPoint("TOP", 0, -8)
+        column.more = UI.Label(column, "", "GameFontDisableSmall")
+        column.more:SetPoint("BOTTOM", 0, 34)
+        column.add = UI.Button(column, "+ Raid", 80, function() onCreate(column.day) end)
+        column.add:SetPoint("BOTTOM", 0, 6)
+        column.cards = {}
+        week.columns[index] = column
+    end
+
+    function week:Refresh()
+        local canCreate = Permissions.CanCreateRaids(ns.me)
+        local days = Raids.Week(self.anchor or ns.Now())
+        self.heading:SetText(("%s - %s"):format(date("%b %d", days[1].time), date("%b %d, %Y", days[DAYS].time)))
+        for index, day in ipairs(days) do
+            local column = self.columns[index]
+            column.day = day.time
+            column.name:SetText((day.isToday and "|cff40ff40%s|r" or "%s"):format(date("%a %d", day.time)))
+            column.background:SetColorTexture(1, 1, 1, day.isToday and 0.10 or 0.04)
+            column.add:SetShown(canCreate and day.canPlan)
+            for number = 1, math.max(#column.cards, math.min(#day.raids, MAX_CARDS)) do
+                local raid = number <= MAX_CARDS and day.raids[number]
+                if raid and not column.cards[number] then
+                    column.cards[number] = CreateCard(column, number, onOpen)
+                end
+                column.cards[number]:SetShown(raid and true or false)
+                if raid then UpdateCard(column.cards[number], raid) end
+            end
+            local hidden = #day.raids - MAX_CARDS
+            column.more:SetText(hidden > 0 and ("+%d more in the list"):format(hidden) or "")
+        end
+    end
+    return week
+end

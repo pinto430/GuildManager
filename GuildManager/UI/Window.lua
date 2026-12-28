@@ -3,7 +3,7 @@ local _, ns = ...
 
 local UI = ns.UI
 
-local WIDTH, HEIGHT = 800, 560
+local WIDTH, HEIGHT = 800, 590
 local RAIDS, SALES, REQUESTS = 1, 2, 3
 
 local window

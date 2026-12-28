@@ -71,8 +71,9 @@ end
 -- Forever characters have a first name and a surname. UnitName returns the surname
 -- where other WoW versions return the realm, and addon messages arrive from
 -- "First Surname".
-local function ReadPlayerName()
-    local first, second = UnitName("player")
+function ns.UnitFullName(unit)
+    local first, second = UnitName(unit)
+    if issecretvalue(first) or issecretvalue(second) then return nil end
     if second and second ~= "" and second ~= GetNormalizedRealmName() then
         return first .. " " .. second
     end
@@ -137,13 +138,15 @@ events:SetScript("OnEvent", function(_, event, arg1)
         GuildManagerDB.guilds = GuildManagerDB.guilds or {}
         GuildManagerDB.names = GuildManagerDB.names or {}
         GuildManagerDB.specs = GuildManagerDB.specs or {}
+        GuildManagerDB.places = GuildManagerDB.places or {}
+        GuildManagerDB.runs = GuildManagerDB.runs or {}
         ns.db = GuildManagerDB
         ns.RegisterSettings()
         ns.UpdateMinimapButton()
     elseif event == "PLAYER_LOGIN" then
         -- UnitName isn't reliable on Forever before this point.
         loggedIn = true
-        ns.me = ns.db.names[UnitGUID("player")] or ReadPlayerName()
+        ns.me = ns.db.names[UnitGUID("player")] or ns.UnitFullName("player")
         ns.myClass = select(2, UnitClass("player"))
         ns.Comm.Start()
         C_GuildInfo.GuildRoster() -- ask for guild data

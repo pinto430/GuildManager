@@ -3,7 +3,16 @@
 Versions follow [Semantic Versioning](https://semver.org/). Keep the top entry in step
 with `## Version` in [GuildManager.toc](GuildManager/GuildManager.toc).
 
-## 0.2.0 - unreleased
+## 0.3.0 - unreleased
+
+- Calendar view on the Raids tab: a week at a time. Click a raid to open it, or a day to plan one.
+- Standby: when a role is full, further sign-ups wait in line and move up when a spot opens.
+  Players can also offer to stand by only, and leaders can move people either way.
+- A chat message when you move up from standby, or back to it.
+- History: guild raids are recorded automatically, with members, bosses killed and epic loot.
+- Not compatible with 0.2.0: the two versions ignore each other.
+
+## 0.2.0
 
 - Raid profiles for Barrow Deeps, Hyjal Summit and Onyxia's Lair, with default spots and
   required items.

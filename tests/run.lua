@@ -199,7 +199,7 @@ Test("expired records disappear and stay gone", function()
     Equal(next(b.ns.Store.Index()), nil, "stored records after")
 end)
 
-Test("rescheduling asks people to answer again; benching frees a spot", function()
+Test("rescheduling asks people to answer again; standby frees a spot", function()
     local world = wow.NewWorld()
     local a, b = world.Join("Anna Stone"), world.Join("Bert Hill")
     world.Run(20)
@@ -209,11 +209,92 @@ Test("rescheduling asks people to answer again; benching frees a spot", function
     world.Run(3)
     a.ns.Raids.SetPick(raid, "Bert Hill", "b")
     raid = a.ns.Store.Get(raid.id)
-    Equal(a.ns.Raids.Slots(raid).H.filled, 0, "benched healer")
+    Equal(a.ns.Raids.Slots(raid).H.filled, 0, "healer on standby")
     a.ns.Raids.Save(raid.id, { t = "Molten Core", s = raid.d.s + 3600, H = 5 })
     raid = a.ns.Store.Get(raid.id)
     Equal(a.ns.Raids.Roster(raid)[1].outdated, true, "outdated answer")
     Equal(a.ns.Raids.Roster(raid)[1].pick, "b", "pick survives an edit")
+end)
+
+local function Places(client, raidID)
+    local list = {}
+    for _, entry in ipairs(client.ns.Raids.Roster(client.ns.Store.Get(raidID))) do
+        table.insert(list, entry.name:match("^%S+") .. "=" .. entry.place .. (entry.queue or ""))
+    end
+    return table.concat(list, " ")
+end
+
+Test("extra sign-ups wait on standby and move up in order", function()
+    local world = wow.NewWorld()
+    local lead = world.Join("Lead Er")
+    local players = {}
+    for index, name in ipairs({ "Zoe A", "Yan B", "Xia C", "Will D" }) do players[index] = world.Join(name) end
+    world.Run(20)
+    local raid = lead.ns.Raids.Save(nil, { t = "Small", s = lead.ns.Now() + DAY, T = 1, H = 2, D = 0 })
+    world.Run(3)
+    players[4].ns.Raids.SignUp(raid, "H", "s", "") -- first, but only offers to stand by
+    world.Run(3)
+    for index = 1, 3 do
+        players[index].ns.Raids.SignUp(raid, "H", "y", "")
+        world.Run(3)
+    end
+    Equal(Places(lead, raid.id), "Yan=going Zoe=going Xia=standby1 Will=standby2", "by sign-up time")
+    for _, client in ipairs(world.clients) do
+        Equal(Places(client, raid.id), Places(lead, raid.id), client.name .. "'s view")
+    end
+
+    players[1].ns.Raids.SignUp(raid, "H", "y", "new note")
+    world.Run(5)
+    Equal(Places(lead, raid.id), "Yan=going Zoe=going Xia=standby1 Will=standby2", "a new note keeps the place")
+
+    players[3].prints = {}
+    players[2].ns.Raids.Withdraw(raid)
+    world.Run(10)
+    Equal(Places(lead, raid.id), "Xia=going Zoe=going Will=standby1", "next in line moves up")
+    assert(table.concat(players[3].prints, " "):find("moved up from standby"), "Xia is told")
+
+    lead.ns.Raids.SetPick(lead.ns.Store.Get(raid.id), "Will D", "c")
+    world.Run(5)
+    Equal(Places(lead, raid.id), "Will=going Zoe=going Xia=standby1", "a confirmed player takes a spot")
+    lead.ns.Raids.InviteRoster(lead.ns.Store.Get(raid.id))
+    Equal(table.concat(lead.invited, ","), "Will D", "invited")
+    AssertInSync(world)
+end)
+
+Test("a raid without spot numbers has no standby", function()
+    local world = wow.NewWorld()
+    local a = world.Join("Anna Stone")
+    world.Run(20)
+    local raid = a.ns.Raids.Save(nil, { t = "Open", s = a.ns.Now() + DAY })
+    a.ns.Raids.SignUp(raid, "D", "y", "")
+    Equal(Places(a, raid.id), "Anna=going", "place")
+end)
+
+Test("the calendar puts raids on the right days", function()
+    local world = wow.NewWorld()
+    local a = world.Join("Anna Stone")
+    world.Run(20)
+    for offset = 1, 40, 3 do PlanRaid(a, "Raid", a.ns.Now() + offset * DAY) end
+    local total, last = 0, nil
+    for number = 0, 6 do
+        local days = a.ns.Raids.Week(a.ns.Now() + number * 7 * DAY)
+        Equal(#days, 7, "days")
+        Equal(os.date("*t", days[1].time).wday, 1, "first day of the week")
+        for index, day in ipairs(days) do
+            local key = os.date("%Y%m%d", day.time)
+            assert(not last or key > last, "days are in order")
+            last = key
+            Equal(day.isToday, key == os.date("%Y%m%d", world.now), "today")
+            if number > 0 then Equal(day.canPlan, true, "can plan, day " .. index) end
+            for _, raid in ipairs(day.raids) do
+                Equal(os.date("%Y%m%d", raid.d.s), key, "raid date")
+                total = total + 1
+            end
+        end
+    end
+    Equal(total, 14, "raids shown")
+    Equal(a.ns.Raids.Week(a.ns.Now() + 70 * DAY)[1].canPlan, false, "too far ahead")
+    Equal(a.ns.Raids.Week(a.ns.Now() - 7 * DAY)[1].canPlan, false, "in the past")
 end)
 
 Test("only allowed ranks can create raids, whatever their own addon says", function()
@@ -308,6 +389,179 @@ Test("every profile and spec is complete", function()
     Equal(count, 9, "classes")
 end)
 
+-- History ----------------------------------------------------------------------
+
+local EPIC, RARE = 19001, 19002
+local function Link(id) return "|cffffffff|Hitem:" .. id .. "::|h[Item " .. id .. "]|h|r" end
+
+local function EnterRaid(world, clients, leader, guests)
+    local members = {}
+    for _, client in ipairs(clients) do
+        table.insert(members, { name = client.name, class = "WARRIOR" })
+    end
+    for index = 1, guests or 0 do
+        table.insert(members, { name = "Guest N" .. index, class = "MAGE", isGuest = true })
+    end
+    for _, client in ipairs(clients) do
+        client.raid = { map = 900, name = "Barrow Deeps", leader = client == leader, members = members }
+        client.locked = true
+        client.quality[EPIC], client.quality[RARE] = 4, 3
+        client.Fire("PLAYER_ENTERING_WORLD")
+    end
+    world.Run(2)
+end
+
+local function LeaveRaid(client)
+    client.raid, client.locked = nil, false
+    client.Fire("PLAYER_ENTERING_WORLD")
+end
+
+local function Kill(world, clients, id)
+    for _, client in ipairs(clients) do client.Fire("ENCOUNTER_END", id, "Boss " .. id, 1, 10, 1) end
+    world.Run(60)
+end
+
+local function Drop(client, encounter, key, item, winner)
+    client.drops[key] = { lootListKey = key, itemHyperlink = Link(item), winner = winner and {
+        playerName = winner, playerGUID = "", isSelf = false,
+    } }
+    client.Fire("LOOT_HISTORY_UPDATE_DROP", encounter, key)
+end
+
+Test("a guild raid is recorded once, with members, bosses and epic loot", function()
+    local world = wow.NewWorld()
+    local lead, officer = world.Join("Anna Stone"), world.Join("Bert Hill")
+    local member = world.Join("Cora Lake", { rank = 3 })
+    local absent = world.Join("Dirk Moor", { rank = 3 })
+    world.Run(20)
+    local all = { lead, officer, member }
+    EnterRaid(world, all, lead)
+    lead.Fire("ENCOUNTER_END", 1, "Boss 1", 1, 10, 0) -- a wipe
+    Kill(world, all, 1)
+    for _, client in ipairs(all) do
+        Drop(client, 1, 1, EPIC)
+        Drop(client, 1, 1, EPIC, "Cora") -- the roll ends; first name only
+        client.Fire("ENCOUNTER_LOOT_RECEIVED", 1, EPIC, Link(EPIC), 1, "Cora", "WARRIOR") -- the same drop
+        Drop(client, 1, 2, RARE, "Bert")
+    end
+    table.remove(lead.raid.members, 3) -- Cora leaves
+    LeaveRaid(member)
+    Kill(world, { lead, officer }, 2)
+    Equal(#absent.ns.History.List(), 0, "nothing sent from inside")
+    LeaveRaid(lead)
+    LeaveRaid(officer)
+    world.Run(200)
+
+    local list = absent.ns.History.List()
+    Equal(#list, 1, "records")
+    Equal(#absent.ns.Store.List("H"), 1, "shared records")
+    local data = list[1].d
+    Equal(list[1].a, "Anna Stone", "recorded by the leader")
+    Equal(#data.b, 2, "bosses")
+    Equal(#data.m, 3, "members")
+    Equal(data.m[3].n .. data.m[3].k, "Cora Lake1", "Cora's kills")
+    Equal(data.m[1].k, 2, "Anna's kills")
+    Equal(#data.l, 1, "epic drops")
+    Equal(data.l[1].w, "Cora Lake", "winner's full name")
+    Equal(data.l[1].b, "Boss 1", "dropped by")
+    AssertInSync(world)
+end)
+
+Test("going back in updates the record and keeps corrections", function()
+    local world = wow.NewWorld()
+    local lead, other = world.Join("Anna Stone"), world.Join("Bert Hill", { rank = 3 })
+    world.Run(20)
+    EnterRaid(world, { lead, other }, lead)
+    Kill(world, { lead }, 1)
+    Drop(lead, 1, 1, EPIC)
+    Drop(lead, 1, 2, EPIC, "Bert")
+    LeaveRaid(lead)
+    world.Run(30)
+    local History = lead.ns.History
+    local record = History.List()[1]
+    Equal(#record.d.l, 2, "drops")
+    History.RemoveLoot(record.id, 2)
+    assert(History.AddLoot(record.id, { n = "Trade item" }, "Bert Hill"), "added by hand")
+    Equal(other.ns.History.AddLoot(record.id, { n = "Fake" }, "Me"), nil, "someone else's edit")
+    -- Saved data survives a reload, and the open roll ends.
+    world.Logout(lead)
+    for index = #world.clients, 1, -1 do
+        if world.clients[index] == lead then table.remove(world.clients, index) end
+    end
+    lead = world.Join("Anna Stone", { db = lead.api.GuildManagerDB })
+    EnterRaid(world, { lead, other }, lead)
+    Drop(lead, 1, 1, EPIC, "Anna")
+    Kill(world, { lead }, 2)
+    LeaveRaid(lead)
+    LeaveRaid(other)
+    world.Run(60)
+    local list = other.ns.History.List()
+    Equal(#list, 1, "still one record")
+    local data = list[1].d
+    Equal(#data.b, 2, "bosses")
+    Equal(#data.l, 2, "removed loot stays removed")
+    Equal(data.l[1].w, "Anna Stone", "late winner")
+    Equal(data.l[2].n, "Trade item", "added loot")
+    lead.ns.History.Remove(lead.ns.History.List()[1])
+    world.Run(5)
+    Equal(#other.ns.History.List() + #lead.ns.History.List(), 0, "deleted for everyone")
+end)
+
+Test("pickup groups and ranks without permission are not shared", function()
+    local world = wow.NewWorld()
+    local lead, member = world.Join("Anna Stone"), world.Join("Bert Hill", { rank = 3 })
+    world.Run(20)
+    EnterRaid(world, { lead }, lead, 5)
+    Kill(world, { lead }, 1)
+    LeaveRaid(lead)
+    EnterRaid(world, { member }, member)
+    Kill(world, { member }, 1)
+    LeaveRaid(member)
+    world.Run(200)
+    Equal(#lead.ns.Store.List("H") + #member.ns.Store.List("H"), 0, "shared records")
+end)
+
+Test("whoever saw more adds what the leader missed, and two groups stay apart", function()
+    local world = wow.NewWorld()
+    local lead, officer = world.Join("Anna Stone"), world.Join("Bert Hill")
+    local second = world.Join("Cora Lake")
+    world.Run(20)
+    EnterRaid(world, { lead, officer }, lead)
+    EnterRaid(world, { second }, second)
+    Kill(world, { lead, officer, second }, 1)
+    LeaveRaid(lead)
+    LeaveRaid(second)
+    Kill(world, { officer }, 2)
+    LeaveRaid(officer)
+    world.Run(200)
+    local list = lead.ns.History.List()
+    Equal(#list, 2, "one per group")
+    local most = math.max(#list[1].d.b, #list[2].d.b)
+    Equal(most, 2, "the fuller record is shown")
+end)
+
+Test("history outlives the shared copy and its author's rank", function()
+    local world = wow.NewWorld()
+    local lead, other = world.Join("Anna Stone"), world.Join("Bert Hill", { rank = 3 })
+    world.Run(20)
+    EnterRaid(world, { lead, other }, lead)
+    Kill(world, { lead }, 1)
+    LeaveRaid(lead)
+    LeaveRaid(other)
+    world.Run(60)
+    world.SetRank("Anna Stone", 3)
+    world.UpdateRoster()
+    Equal(#other.ns.History.List(), 1, "after a demotion")
+    local late = world.Join("Cora Lake", { rank = 3 })
+    world.Run(60)
+    Equal(#late.ns.History.List(), 0, "not accepted from a rank without permission")
+    world.now = world.now + 100 * DAY
+    world.Run(1)
+    other.ns.Store.Digest() -- drops expired records
+    Equal(#other.ns.Store.List("H"), 0, "shared copy")
+    Equal(#other.ns.History.List(), 1, "own copy")
+end)
+
 -- Interface --------------------------------------------------------------------
 
 local function Click(client, text)
@@ -391,10 +645,28 @@ Test("the window works from creating a raid to replying to a request", function(
     world.Run(3)
 
     assert(Shows(b, "Onyxia"), "Bert sees the raid")
+    Click(b, "Calendar")
+    for _ = 1, 2 do
+        if not Shows(b, "0/40") then Click(b, "Next >") end
+    end
+    assert(Shows(b, "0/40"), "the raid is in the calendar")
+    for _, frame in ipairs(b.frames) do
+        if frame.raid and frame.count and frame:IsVisible() then frame._scripts.OnClick(frame) break end
+    end
+    assert(Shows(b, "Whisper leader"), "clicking a raid opens it")
+    Click(a, "Calendar")
+    Click(a, "Next >")
+    Click(a, "+ Raid")
+    assert(Shows(a, "New raid") and Shows(a, "20:00"), "form for that day")
+    Click(a, "Back")
     assert(Shows(b, "Needs 3 tanks, 10 healers, 27 damage"), "open spots")
     Click(b, "Sign up")
     world.Run(3)
     assert(Shows(a, "Bert Hill"), "Anna sees Bert")
+    Click(a, "Standby")
+    world.Run(5)
+    assert(Shows(a, "Standby (1)"), "standby group")
+    assert(Shows(b, "You are standby #1"), "Bert sees his place")
     Click(a, "Confirm")
     world.Run(3)
     assert(Shows(b, "Confirmed"), "Bert sees the confirmation")
@@ -438,6 +710,35 @@ Test("the window works from creating a raid to replying to a request", function(
     world.Run(3)
     Click(b, "Raids")
     assert(Shows(b, "No raids planned."), "raid cancelled")
+    -- History
+    Click(a, "History")
+    assert(Shows(a, "No past raids yet."), "empty history")
+    EnterRaid(world, { a, b }, a)
+    Kill(world, { a, b }, 7)
+    Drop(a, 7, 1, EPIC, "Bert")
+    LeaveRaid(a)
+    LeaveRaid(b)
+    world.Run(30)
+    Click(b, "History")
+    assert(Shows(b, "1 boss, 2 players, 1 drop"), "summary")
+    assert(Shows(b, "Item 19001") and Shows(b, "from Boss 7"), "loot")
+    assert(not Shows(b, "Add loot") and not Shows(b, "Delete record"), "others can't edit")
+    Click(b, "Members")
+    assert(Shows(b, "All bosses"), "attendance")
+    Click(b, "Bosses")
+    assert(Shows(b, "1. Boss 7"), "boss list")
+    Box(a, "type an item"):SetText("Old Sword")
+    Box(a, "Who got it"):SetText("Anna Stone")
+    Click(a, "Add loot")
+    world.Run(3)
+    Click(b, "Loot")
+    assert(Shows(b, "Old Sword"), "loot added by hand")
+    Click(a, "Remove")
+    world.Run(3)
+    assert(not Shows(b, "Item 19001"), "loot removed")
+    Click(a, "Delete record")
+    world.Run(3)
+    assert(Shows(b, "No past raids yet."), "record deleted")
     Click(a, "Sync now")
     a.env.SlashCmdList.GUILDMANAGER("status")
     a.env.SlashCmdList.GUILDMANAGER("settings")

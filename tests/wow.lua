@@ -5,6 +5,14 @@ local wow = {}
 
 local ADDON = "GuildManager"
 
+-- Some Lua interpreters read the fields of os.time{} as UTC. The game uses local
+-- time, so correct the result by whatever os.date and os.time disagree on.
+local function LocalTime(fields)
+    local value = os.time(fields)
+    if not fields then return value end
+    return value - (os.time(os.date("*t", value)) - value)
+end
+
 local function ReadFile(path)
     local file = assert(io.open(path, "rb"), "cannot open " .. path)
     local text = file:read("*a")
@@ -163,7 +171,12 @@ function wow.NewWorld()
             name = name, locked = options.locked or false, online = true, events = {}, timers = {},
             frames = {}, prints = {}, tokens = 10, throttled = 0, missingGlobals = {}, writes = {},
             invited = {}, whispers = {}, itemCounts = {},
+            drops = {}, quality = {},
         }
+        function client.InRaid(unit)
+            local index = unit and unit:match("^raid(%d+)$")
+            return index and client.raid and client.raid.members[tonumber(index)]
+        end
         local first, surname = name:match("^(%S+) (%S+)$")
         first = first or name
         client.fullName = name
@@ -186,13 +199,30 @@ function wow.NewWorld()
             GetTime = function() return world.now - 1700000000 end,
             print = function(text) table.insert(client.prints, text) end,
             strtrim = function(text) return (text:gsub("^%s+", ""):gsub("%s+$", "")) end,
-            tinsert = table.insert, date = os.date, time = os.time,
+            tinsert = table.insert, date = os.date, time = LocalTime,
             issecretvalue = function() return false end,
             hooksecurefunc = function(target, fn) client.hooks = client.hooks or {} client.hooks[target] = fn end,
-            UnitName = function() return first, surname end,
-            UnitGUID = function() return "Player-" .. name end,
-            UnitClass = function() return "", options.class or "WARRIOR" end,
-            UnitIsGroupLeader = function() return true end,
+            -- client.raid = { map, name, leader, members = { { name, class, isGuest } } } while in a raid.
+            UnitName = function(unit)
+                local member = client.InRaid(unit)
+                if member then return member.name:match("^(%S+) ?(%S*)$") end
+                return first, surname
+            end,
+            UnitGUID = function(unit) return "Player-" .. (client.InRaid(unit) or client).name end,
+            UnitIsInMyGuild = function(unit) return not client.InRaid(unit).isGuest end,
+            GetInstanceInfo = function()
+                if not client.raid then return "Azeroth", "none", 0, "", 0, 0, false, 1 end
+                return client.raid.name, "raid", 1, "", 40, 0, false, client.raid.map
+            end,
+            C_LootHistory = {
+                GetInfoForEncounter = function(id) return { encounterID = id, encounterName = "Boss " .. id } end,
+                GetSortedInfoForDrop = function(_, key) return client.drops[key] end,
+            },
+            UnitClass = function(unit)
+                local member = client.InRaid(unit)
+                return "", member and member.class or options.class or "WARRIOR"
+            end,
+            UnitIsGroupLeader = function() return not client.raid or client.raid.leader == true end,
             GetNormalizedRealmName = function() return "Azeroth" end,
             GetRealmName = function() return "Azeroth" end,
             IsInGuild = function() return options.guild ~= false end,
@@ -207,8 +237,8 @@ function wow.NewWorld()
             end,
             GuildControlGetNumRanks = function() return #world.ranks end,
             GuildControlGetRankName = function(rank) return world.ranks[rank] end,
-            IsInGroup = function() return false end, IsInRaid = function() return false end,
-            GetNumGroupMembers = function() return 0 end, InCombatLockdown = function() return false end,
+            IsInGroup = function() return false end, IsInRaid = function() return client.raid ~= nil end,
+            GetNumGroupMembers = function() return client.raid and #client.raid.members or 0 end, InCombatLockdown = function() return false end,
             C_GuildInfo = { GuildRoster = function() end },
             C_PartyInfo = { InviteUnit = function(who) table.insert(client.invited, who) end },
             C_Timer = {
@@ -281,7 +311,7 @@ function wow.NewWorld()
                     return tonumber(link:match("item:(%d+)")) or (link == "Flask of Titans" and 13510 or nil)
                 end,
                 GetItemNameByID = function(id) return id == 13510 and "Flask of Titans" or nil end,
-                GetItemIconByID = function() return 1 end, GetItemQualityByID = function() return 1 end,
+                GetItemIconByID = function() return 1 end, GetItemQualityByID = function(id) return client.quality[id] or 1 end,
                 GetItemCount = function(id) return client.itemCounts[id] or 0 end,
             },
             Item = { CreateFromItemID = function() return {
@@ -289,7 +319,7 @@ function wow.NewWorld()
             } end },
             ITEM_QUALITY_COLORS = { [1] = { hex = "|cffffffff" } },
             RAID_CLASS_COLORS = { WARRIOR = { WrapTextInColorCode = function(_, text) return text end } },
-            CANCEL = "Cancel", UISpecialFrames = {}, SlashCmdList = {},
+            CANCEL = "Cancel", CALENDAR_FIRST_WEEKDAY = 1, UISpecialFrames = {}, SlashCmdList = {},
             MinimalSliderWithSteppersMixin = { Label = { Right = 1 } },
             Settings = {
                 VarType = { Boolean = 1, Number = 2 },

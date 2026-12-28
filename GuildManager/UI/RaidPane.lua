@@ -5,6 +5,8 @@ local UI, Raids, Profiles, Permissions = ns.UI, ns.Raids, ns.Profiles, ns.Permis
 
 local LIST_WIDTH = 270
 local ROSTER, ITEMS = 1, 2
+local LIST, CALENDAR, HISTORY = 1, 2, 3
+local PLACE_HEADINGS = { going = "Going", standby = "Standby", maybe = "Maybe", no = "Can't come" }
 
 local function CreateRaidRow(pane)
     return function(row)
@@ -15,7 +17,7 @@ local function CreateRaidRow(pane)
         row.title:SetWordWrap(false)
         row.time = UI.Label(row, "", "GameFontHighlightSmall")
         row.time:SetPoint("TOPLEFT", 8, -21)
-        row.mine = UI.Label(row, "", "GameFontGreenSmall")
+        row.mine = UI.Label(row, "", "GameFontHighlightSmall")
         row.mine:SetPoint("TOPRIGHT", -8, -21)
         row.open = UI.Label(row, "", "GameFontDisableSmall")
         row.open:SetPoint("TOPLEFT", 8, -35)
@@ -29,8 +31,7 @@ local function UpdateRaidRow(pane)
         row.title:SetText(raid.d.t)
         row.time:SetText(ns.FormatTime(raid.d.s))
         row.open:SetText(Raids.OpenText(raid))
-        local signup = Raids.MySignup(raid)
-        row.mine:SetText(signup and Raids.STATUS_NAMES[signup.d.st] or "")
+        row.mine:SetText(Raids.MyPlaceText(raid))
     end
 end
 
@@ -54,17 +55,17 @@ local function CreateRosterRow(pane)
                 Raids.SetPick(pane.raid, entry.name, entry.pick ~= pick and pick or nil)
             end
         end
-        row.bench = UI.Button(row, "Bench", 56, TogglePick("b"))
-        row.bench:SetPoint("RIGHT", -2, 0)
+        row.standby = UI.Button(row, "Standby", 66, TogglePick("b"))
+        row.standby:SetPoint("RIGHT", -2, 0)
         row.confirm = UI.Button(row, "Confirm", 64, TogglePick("c"))
-        row.confirm:SetPoint("RIGHT", row.bench, "LEFT", -2, 0)
+        row.confirm:SetPoint("RIGHT", row.standby, "LEFT", -2, 0)
 
         row.note = UI.Label(row, "", "GameFontDisableSmall")
         row.note:SetPoint("LEFT", row.status, "RIGHT", 4, 0)
         row.note:SetWordWrap(false)
         row:SetScript("OnEnter", function()
-            local note = row.item.signup.d.n
-            if note == "" then return end
+            local note = row.item.signup and row.item.signup.d.n
+            if not note or note == "" then return end
             GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
             GameTooltip:SetText(row.item.name)
             GameTooltip:AddLine(note, 1, 1, 1, true)
@@ -75,26 +76,50 @@ local function CreateRosterRow(pane)
 end
 
 local function DescribeStatus(entry)
-    local status = entry.signup.d.st
-    if entry.pick == "b" then return "|cffff8040Benched|r" end
-    if status == "n" then return "|cff888888Can't come|r" end
+    if entry.place == "no" then return "|cff888888Can't come|r" end
     if entry.outdated then return "|cffffd100Time changed|r" end
-    if status == "m" then return "|cffffd100Maybe|r" end
+    if entry.place == "standby" then return ("|cffff8040Standby #%d|r"):format(entry.queue) end
+    if entry.place == "maybe" then return "|cffffd100Maybe|r" end
     return entry.pick == "c" and "|cff40ff40Confirmed|r" or "Signed up"
+end
+
+-- The roster with a heading above each group.
+local function WithHeadings(roster)
+    local counts, rows, last = {}, {}, nil
+    for _, entry in ipairs(roster) do
+        counts[entry.place] = (counts[entry.place] or 0) + 1
+    end
+    for _, entry in ipairs(roster) do
+        if entry.place ~= last then
+            last = entry.place
+            table.insert(rows, { heading = ("%s (%d)"):format(PLACE_HEADINGS[last], counts[last]) })
+        end
+        table.insert(rows, entry)
+    end
+    return rows
 end
 
 local function UpdateRosterRow(pane)
     return function(row, entry)
+        row.icon:SetShown(not entry.heading)
+        if entry.heading then
+            row.name:SetText("|cffffd100" .. entry.heading .. "|r")
+            row.status:SetText("")
+            row.note:SetText("")
+            row.confirm:Hide()
+            row.standby:Hide()
+            return
+        end
         local signup = entry.signup.d
         row.icon:SetAtlas(Raids.Role(signup.ro).atlas)
         row.name:SetText(UI.PlayerName(entry.name, signup.c))
         row.status:SetText(DescribeStatus(entry))
         row.note:SetText(signup.n)
-        local canPick = Raids.IsMine(pane.raid) and signup.st ~= "n"
+        local canPick = Raids.IsMine(pane.raid) and (entry.place == "going" or entry.place == "standby")
         row.confirm:SetShown(canPick)
-        row.bench:SetShown(canPick)
+        row.standby:SetShown(canPick and (entry.place == "going" or entry.pick == "b"))
         row.confirm:SetText(entry.pick == "c" and "Undo" or "Confirm")
-        row.bench:SetText(entry.pick == "b" and "Undo" or "Bench")
+        row.standby:SetText(entry.pick == "b" and "Undo" or "Standby")
         row.note:SetPoint("RIGHT", canPick and row.confirm or row, canPick and "LEFT" or "RIGHT", -4, 0)
     end
 end
@@ -185,7 +210,9 @@ local function CreateSignupBar(detail, pane)
     for _, role in ipairs(Raids.ROLES) do
         table.insert(roles, { key = role.key, name = role.name })
     end
-    bar.role = UI.Dropdown(bar, 100, roles)
+    bar.role = UI.Dropdown(bar, 100, roles, function()
+        if pane.raid then pane.detail:RefreshPlace(pane.raid) end
+    end)
     bar.role:SetPoint("TOPLEFT", 6, -2)
     bar.note = UI.EditBox(bar, 340, "Note for the leader (optional)", 80)
     bar.note:SetPoint("LEFT", bar.role, "RIGHT", 18, 0)
@@ -196,10 +223,12 @@ local function CreateSignupBar(detail, pane)
             Raids.SignUp(pane.raid, bar.role.value, status, bar.note:GetText())
         end
     end
-    bar.yes = UI.Button(bar, "Sign up", 90, Answer("y"))
+    bar.yes = UI.Button(bar, "Sign up", 80, Answer("y"))
     bar.yes:SetPoint("BOTTOMLEFT", 6, 2)
-    bar.maybe = UI.Button(bar, "Maybe", 80, Answer("m"))
-    bar.maybe:SetPoint("LEFT", bar.yes, "RIGHT", 4, 0)
+    bar.standby = UI.Button(bar, "Standby only", 96, Answer("s"))
+    bar.standby:SetPoint("LEFT", bar.yes, "RIGHT", 4, 0)
+    bar.maybe = UI.Button(bar, "Maybe", 66, Answer("m"))
+    bar.maybe:SetPoint("LEFT", bar.standby, "RIGHT", 4, 0)
     bar.no = UI.Button(bar, "Can't come", 90, Answer("n"))
     bar.no:SetPoint("LEFT", bar.maybe, "RIGHT", 4, 0)
     bar.withdraw = UI.Button(bar, "Remove answer", 110, function()
@@ -247,6 +276,10 @@ local function CreateDetail(parent, pane)
         ChatFrameUtil.SendTell(pane.raid.a)
     end)
     detail.whisper:SetPoint("TOPLEFT", 8, -110)
+
+    detail.place = UI.Label(detail, "", "GameFontHighlightSmall")
+    detail.place:SetPoint("TOPLEFT", 284, -114)
+    detail.place:SetPoint("TOPRIGHT", -10, -114)
 
     -- Roster and Required items panes
     local body = CreateFrame("Frame", nil, detail, "InsetFrameTemplate")
@@ -296,6 +329,23 @@ local function CreateDetail(parent, pane)
         self.spec:SetShown(self.view == ITEMS)
     end
 
+    -- Our own place, or a warning that the chosen role is full.
+    function detail:RefreshPlace(raid)
+        local entry, text = Raids.MyPlace(raid), ""
+        if entry and entry.place == "standby" then
+            text = ("|cffff8040You are standby #%d (%s).|r"):format(entry.queue, Raids.Role(entry.signup.d.ro).name)
+        elseif entry and entry.place == "going" then
+            text = "|cff40ff40You have a spot.|r"
+        elseif not entry then
+            local role = self.signup.role.value
+            local slot = Raids.Slots(raid)[role]
+            if slot.wanted > 0 and slot.open == 0 then
+                text = Raids.Role(role).name .. " is full. Sign up to join the standby line."
+            end
+        end
+        self.place:SetText(text)
+    end
+
     function detail:Refresh(raid)
         local mine = Raids.IsMine(raid)
         self.title:SetText(raid.d.t)
@@ -304,19 +354,21 @@ local function CreateDetail(parent, pane)
         local slots, parts = Raids.Slots(raid), {}
         for _, role in ipairs(Raids.ROLES) do
             local slot = slots[role.key]
-            table.insert(parts, ("|A:%s:16:16|a %s %s%d/%d|r"):format(role.atlas, role.name,
-                slot.open == 0 and "|cff40ff40" or "|cffffd100", slot.filled, slot.wanted))
+            table.insert(parts, ("|A:%s:16:16|a %s %s%d/%d|r%s"):format(role.atlas, role.name,
+                slot.open == 0 and "|cff40ff40" or "|cffffd100", slot.filled, slot.wanted,
+                slot.standby > 0 and (" |cffff8040+%d|r"):format(slot.standby) or ""))
         end
         self.slots:SetText(table.concat(parts, "    "))
         for _, button in ipairs({ self.edit, self.invite, self.cancel }) do button:SetShown(mine) end
         self.whisper:SetShown(not mine)
-        self.roster:SetItems(Raids.Roster(raid), "Nobody has answered yet.")
+        self.roster:SetItems(WithHeadings(Raids.Roster(raid)), "Nobody has answered yet.")
 
         local signup = Raids.MySignup(raid)
         if signup and signup.d.ro ~= self.specRole then self:LoadSpec(raid) end
         self:RefreshItems(raid)
         self.signup.withdraw:SetShown(signup ~= nil)
-        self.signup.yes:SetText(signup and "Update" or "Sign up")
+        self.signup.yes:SetText(signup and signup.d.st == "y" and "Update" or "Sign up")
+        self:RefreshPlace(raid)
         self:ShowView()
     end
     return detail
@@ -325,22 +377,47 @@ end
 function ns.CreateRaidPane(parent)
     local pane = CreateFrame("Frame", nil, parent)
 
-    pane.list = UI.List(pane, 52, CreateRaidRow(pane), UpdateRaidRow(pane))
+    -- List, Calendar and History views
+    local holder = CreateFrame("Frame", nil, pane)
+    holder:SetPoint("TOPLEFT", 8, -4)
+    holder:SetSize(300, 24)
+    local tabs = UI.Tabs(holder, { "List", "Calendar", "History" }, "PanelTopTabButtonTemplate", function(index)
+        pane:ShowView(index)
+    end)
+    tabs[1]:SetPoint("BOTTOMLEFT")
+    pane.view = LIST
+    local listView = CreateFrame("Frame", nil, pane)
+    listView:SetPoint("TOPLEFT", 0, -28)
+    listView:SetPoint("BOTTOMRIGHT")
+    pane.week = ns.CreateRaidWeek(pane, function(raidID)
+        pane:Select(raidID)
+        pane:ShowView(LIST)
+    end, function(day)
+        pane:Edit(nil, day)
+        pane:ShowView(LIST)
+    end)
+    pane.week:SetAllPoints(listView)
+    pane.week:Hide()
+    pane.history = ns.CreateHistoryPane(pane)
+    pane.history:SetAllPoints(listView)
+    pane.history:Hide()
+
+    pane.list = UI.List(listView, 52, CreateRaidRow(pane), UpdateRaidRow(pane))
     pane.list:SetPoint("TOPLEFT", 4, -4)
     pane.list:SetPoint("BOTTOMLEFT", 4, 34)
     pane.list:SetWidth(LIST_WIDTH)
-    local permissions = UI.Button(pane, "Permissions", 100, function()
+    local permissions = UI.Button(listView, "Permissions", 100, function()
         pane.form:Hide()
         pane.permissions:Show()
         pane:Refresh()
     end)
     permissions:SetPoint("BOTTOMLEFT", 6, 8)
-    pane.create = UI.Button(pane, "New raid", 120, function() pane:Edit(nil) end)
+    pane.create = UI.Button(listView, "New raid", 120, function() pane:Edit(nil) end)
     pane.create:SetPoint("LEFT", permissions, "RIGHT", 4, 0)
-    pane.noCreate = UI.Label(pane, "Your rank can't create raids", "GameFontDisableSmall")
+    pane.noCreate = UI.Label(listView, "Your rank can't create raids", "GameFontDisableSmall")
     pane.noCreate:SetPoint("LEFT", permissions, "RIGHT", 8, 0)
 
-    local right = CreateFrame("Frame", nil, pane)
+    local right = CreateFrame("Frame", nil, listView)
     right:SetPoint("TOPLEFT", LIST_WIDTH + 8, 0)
     right:SetPoint("BOTTOMRIGHT")
     pane.detail = CreateDetail(right, pane)
@@ -374,13 +451,29 @@ function ns.CreateRaidPane(parent)
         self:Refresh()
     end
 
-    function pane:Edit(raid)
+    function pane:Edit(raid, day)
         self.permissions:Hide()
-        self.form:Open(raid)
+        self.form:Open(raid, day)
+        self:Refresh()
+    end
+
+    function pane:ShowView(view)
+        self.view = view
+        PanelTemplates_SetTab(holder, view)
+        listView:SetShown(view == LIST)
+        self.week:SetShown(view == CALENDAR)
+        self.history:SetShown(view == HISTORY)
         self:Refresh()
     end
 
     function pane:Refresh()
+        if self.view == CALENDAR then
+            self.week:Refresh()
+            return
+        elseif self.view == HISTORY then
+            self.history:Refresh()
+            return
+        end
         local raids = Raids.List()
         self.raid = nil
         for _, raid in ipairs(raids) do

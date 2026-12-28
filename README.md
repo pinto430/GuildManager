@@ -3,13 +3,18 @@
 A World of Warcraft: Forever addon for planning guild raids and trading within the guild.
 Data is shared directly between guild members who have the addon.
 
-**Status:** 0.2.0. The sync logic is tested in simulation, but nothing has been tested in
+**Status:** 0.3.0. The sync logic is tested in simulation, but nothing has been tested in
 the game yet. See [First test in game](#first-test-in-game).
 
 ## Features
 
 - **Raids:** date and time, spots for tanks, healers and damage, notes, and a live count of
-  open spots. Members sign up with a role and a note. The leader confirms, benches and invites.
+  open spots. Members sign up with a role and a note. The leader confirms and invites.
+- **Standby:** when a role is full, further sign-ups wait in line and move up by themselves when
+  someone drops out. Players can also offer to stand by only.
+- **Calendar:** planned raids a week at a time. Click a raid to open it, or plan one on a day.
+- **History:** past guild raids with members, bosses killed and epic loot, recorded
+  automatically. Whoever recorded a raid can correct its loot.
 - **Raid profiles:** choosing Barrow Deeps, Hyjal Summit or Onyxia's Lair fills in the spots
   and required items. Leaders can change everything.
 - **Required items:** what the leader requires (from everyone, a role or a class), plus
@@ -41,6 +46,10 @@ the game yet. See [First test in game](#first-test-in-game).
 - Only the author can edit or cancel a post.
 - Posts belong to a character, not an account.
 - Raids disappear 12 hours after they start, and listings after 14 days.
+- A raid is recorded if at least half the group is in the guild, and someone whose rank can
+  create raids is there with the addon. It is shared after that person leaves the raid.
+- History is shared for 90 days. Members keep what they already received, but someone new only
+  gets the last 90 days.
 
 ## Install
 
@@ -81,4 +90,6 @@ The simulation can't check layout or real game behaviour. With `/console scriptE
 4. As guild master, turn a rank on and off under Permissions, and check that a member of that
    rank gains and loses the New raid button.
 5. Log one out, change something on the other, log back in, and wait about 30 seconds.
-6. Enter a dungeon: `/gman status` should say sync is paused. Leave, and check it catches up.
+6. Kill a raid boss, roll on an epic, leave, and check Raids > History about 10 seconds later
+   (up to 2 minutes if you didn't lead). Check names, winner and boss.
+7. Enter a dungeon: `/gman status` should say sync is paused. Leave, and check it catches up.
