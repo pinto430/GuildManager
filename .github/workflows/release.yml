@@ -1,0 +1,33 @@
+# Pushing a tag such as v0.1.0 tests the addon and attaches an installable zip to a
+# GitHub release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that the tag matches the addon version
+        run: |
+          version=$(sed -n 's/^## Version: *//p' GuildManager/GuildManager.toc | tr -d '\r')
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "The tag is $GITHUB_REF_NAME but the .toc says $version" >&2
+            exit 1
+          fi
+      - name: Test
+        run: |
+          sudo apt-get update && sudo apt-get install -y lua5.1
+          lua5.1 tests/run.lua
+      - name: Package
+        run: zip -r "GuildManager-$GITHUB_REF_NAME.zip" GuildManager
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "GuildManager-$GITHUB_REF_NAME.zip" --generate-notes

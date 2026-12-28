@@ -1,0 +1,77 @@
+# How syncing works
+
+## Choosing a channel
+
+Addons have no internet access, so data can only travel between players in the game.
+
+| Option | Verdict |
+|---|---|
+| **Hidden guild addon messages** | **Used.** Reaches every online member at once, isn't shown in chat, and only guild members can send. |
+| Addon whispers | Not limited outdoors, but one copy per person. Anyone could send one, so every sender would need checking. |
+| Custom chat channel | Has to be joined and managed, and isn't limited to the guild. |
+| Guild notes, message of the day | Very small, visible, and limited to certain ranks. |
+
+## Limits in the game
+
+- 255 bytes per message.
+- About 10 messages at once per addon, then 1 per second.
+- No addon messages during a "chat lockdown": dungeons, raids, boss fights, PvP matches.
+- Trial accounts can't send.
+
+Records are packed with the game's own functions (`C_EncodingUtil`: CBOR, Deflate, Base64),
+so no libraries are needed. The addon sends at most 1 message per second after a burst of 8.
+
+## Records
+
+Everything is a small record with one author. A sign-up is its own record, owned by the
+person signing up. No two people ever edit the same record, so there is nothing to merge:
+**the highest revision wins**. Deleting leaves a marker until expiry, so an old copy can't
+return from someone who was offline.
+
+## Messages
+
+| Type | Meaning |
+|---|---|
+| `H` hello | 16 numbers that summarise all records |
+| `I` index | IDs and revisions, only for the parts that differ |
+| `W` want | IDs the sender is missing |
+| `D` data | The records |
+
+1. At login (after 4 to 10 seconds) you send a hello.
+2. If someone's summary differs, one member answers with an index.
+3. Everyone compares. Those with newer records send them, and those missing records ask.
+4. New changes skip all this and go out as data at once.
+
+Replies wait a random moment and are dropped if someone else answers first. The periodic
+hello is also postponed when someone else sent an identical one. In the simulation, 25
+members in sync send at most 40 messages in 30 minutes in total.
+
+If a message is lost, the summaries still differ, so the next hello repairs it.
+
+## Names
+
+Forever characters have a surname. `UnitName` returns it where other versions return the
+realm, and messages arrive from `First Surname`. The addon uses the full name everywhere.
+Saved data is per account, because per-character files are shared by characters with the
+same first name.
+
+## Trust
+
+A record's ID contains its author, and the addon only edits your own records. But members
+pass on each other's data, and a passed-on record can't be proven genuine. Someone who
+modifies the addon could fake a post by another member. The game offers nothing to prevent
+this, so treat posts like guild chat, not like a contract.
+
+## Changing the format
+
+If a change would confuse older versions, raise the number in `PREFIX` in
+[Comm.lua](../GuildManager/Comm.lua). Old and new versions then ignore each other.
+
+## Sources
+
+- [SendAddonMessage](https://warcraft.wiki.gg/wiki/API:C_ChatInfo.SendAddonMessage) and
+  [Secret Values](https://warcraft.wiki.gg/wiki/Secret_Values), Warcraft Wiki: limits and lockdown
+- [Blizzard's interface code for Forever](https://github.com/Gethe/wow-ui-source/tree/forever),
+  build 1.60.1.71619: functions, templates and result codes
+- [Forever name format](https://github.com/jprons02/innkeepers-ledger/issues/75), reported by
+  another addon's author from the beta

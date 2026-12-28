@@ -1,0 +1,344 @@
+-- A small stand-in for the game: several clients in one guild, on one simulated clock.
+-- It copies the limits that matter for syncing (size, throttling, lockdown).
+-- It does not prove that anything looks right or works in the real client.
+local wow = {}
+
+local ADDON = "GuildManager"
+
+local function ReadFile(path)
+    local file = assert(io.open(path, "rb"), "cannot open " .. path)
+    local text = file:read("*a")
+    file:close()
+    return (text:gsub("\r\n", "\n"))
+end
+
+local function LoadIn(source, name, env)
+    if setfenv then -- Lua 5.1, as in the game
+        return setfenv(assert(loadstring(source, name)), env)
+    end
+    return assert(load(source, name, "t", env))
+end
+
+local tocFiles = {}
+for line in ReadFile("GuildManager/GuildManager.toc"):gmatch("[^\n]+") do
+    if line:match("%.lua$") then table.insert(tocFiles, (line:gsub("\\", "/"))) end
+end
+local sources = {}
+for _, file in ipairs(tocFiles) do sources[file] = ReadFile("GuildManager/" .. file) end
+
+-- Packs tables as text, then hex, so message contents survive like Base64 would.
+local function Pack(value)
+    if type(value) == "table" then
+        local out = {}
+        for key, child in pairs(value) do table.insert(out, Pack(key) .. Pack(child)) end
+        return "t" .. #out .. ":" .. table.concat(out)
+    elseif type(value) == "number" then
+        return "n" .. ("%.0f"):format(value) .. ":"
+    elseif type(value) == "boolean" then
+        return value and "b1:" or "b0:"
+    end
+    assert(type(value) == "string", "cannot pack a " .. type(value))
+    return "s" .. #value .. ":" .. value
+end
+
+local function Unpack(text, position)
+    local kind, number, stop = text:match("^(%a)(%-?%d+):()", position)
+    assert(kind, "bad data")
+    if kind == "n" then return tonumber(number), stop end
+    if kind == "b" then return number == "1", stop end
+    if kind == "s" then return text:sub(stop, stop + number - 1), stop + number end
+    local result = {}
+    for _ = 1, tonumber(number) do
+        local key, value
+        key, stop = Unpack(text, stop)
+        value, stop = Unpack(text, stop)
+        result[key] = value
+    end
+    return result, stop
+end
+
+local METHODS = {}
+local function NewObject(client, kind)
+    return setmetatable({ _client = client, _kind = kind, _shown = true, _scripts = {}, _text = "" }, METHODS)
+end
+
+local function Run(object, script, ...)
+    if object._scripts[script] then object._scripts[script](object, ...) end
+end
+
+local METHOD = {}
+function METHOD.SetScript(o, name, fn) o._scripts[name] = fn end
+function METHOD.HookScript(o, name, fn)
+    local old = o._scripts[name]
+    o._scripts[name] = function(...) if old then old(...) end fn(...) end
+end
+function METHOD.RegisterEvent(o, event) o._client.events[event] = o._client.events[event] or {}
+    table.insert(o._client.events[event], o) end
+function METHOD.SetShown(o, shown)
+    shown = shown and true or false
+    if o._shown == shown then return end
+    o._shown = shown
+    Run(o, shown and "OnShow" or "OnHide")
+end
+function METHOD.Show(o) o:SetShown(true) end
+function METHOD.Hide(o) o:SetShown(false) end
+function METHOD.IsShown(o) return o._shown end
+function METHOD.IsVisible(o) return o._shown and (not o._parent or o._parent:IsVisible()) end
+function METHOD.SetText(o, text)
+    assert(text == nil or type(text) == "string", "SetText needs text")
+    o._text = text or ""
+    Run(o, "OnTextChanged", false)
+end
+function METHOD.GetText(o) return o._text end
+function METHOD.GetNumber(o) return tonumber(o._text) or 0 end
+function METHOD.GetWidth() return 100 end
+function METHOD.GetHeight() return 100 end
+function METHOD.GetCenter() return 0, 0 end
+function METHOD.GetEffectiveScale() return 1 end
+function METHOD.CreateTexture(o) return o._client.NewFrame("Texture", o) end
+function METHOD.CreateFontString(o) return o._client.NewFrame("FontString", o) end
+function METHOD.SetupMenu(o, generator) o._menu = generator o:GenerateMenu() end
+function METHOD.GenerateMenu(o)
+    o._radios = {}
+    o._menu(o, { CreateRadio = function(_, text, isSelected, select, data)
+        isSelected(data)
+        o._radios[text] = function() select(data) end
+    end })
+end
+function METHOD.SetDataProvider(o, items)
+    o._rows = {}
+    for index, item in ipairs(items) do
+        local row = o._pool[index] or o._client.NewFrame("Button", o)
+        o._pool[index], o._rows[index] = row, row
+        o._view.init(row, item)
+    end
+end
+
+wow.usedMethods = {}
+METHODS.__index = function(_, key)
+    if METHOD[key] then
+        wow.usedMethods[key] = true
+        return METHOD[key]
+    end
+    -- Unknown capitalised names are game methods that do nothing here.
+    if type(key) == "string" and key:match("^%u%l+%u?%w*$") and not ({ Tabs = 1, Inset = 1, Instructions = 1 })[key] then
+        wow.usedMethods[key] = true
+        return function() end
+    end
+end
+
+function wow.NewWorld()
+    local world = { now = 1800000000, clients = {}, mail = {}, sent = 0, lossRate = 0, lost = 0, byType = {} }
+
+    -- options: surname, guild, locked, db (saved data)
+    function world.Join(name, options)
+        options = options or {}
+        local client = {
+            name = name, locked = options.locked or false, online = true, events = {}, timers = {},
+            frames = {}, prints = {}, tokens = 10, throttled = 0, missingGlobals = {}, writes = {},
+            invited = {}, whispers = {}, itemCounts = {},
+        }
+        local first, surname = name:match("^(%S+) (%S+)$")
+        first = first or name
+        client.fullName = name
+
+        function client.NewFrame(kind, parent)
+            local frame = NewObject(client, kind)
+            frame._parent = parent
+            table.insert(client.frames, frame)
+            return frame
+        end
+
+        local function Timer(delay, fn, period)
+            local timer = { at = world.now + delay, fn = fn, period = period }
+            table.insert(client.timers, timer)
+            return timer
+        end
+
+        local api = {
+            GetServerTime = function() return math.floor(world.now) end,
+            GetTime = function() return world.now - 1700000000 end,
+            print = function(text) table.insert(client.prints, text) end,
+            strtrim = function(text) return (text:gsub("^%s+", ""):gsub("%s+$", "")) end,
+            tinsert = table.insert, date = os.date, time = os.time,
+            issecretvalue = function() return false end,
+            hooksecurefunc = function(target, fn) client.hooks = client.hooks or {} client.hooks[target] = fn end,
+            UnitName = function() return first, surname end,
+            UnitGUID = function() return "Player-" .. name end,
+            UnitClass = function() return "Warrior", "WARRIOR" end,
+            UnitIsGroupLeader = function() return true end,
+            GetNormalizedRealmName = function() return "Azeroth" end,
+            GetRealmName = function() return "Azeroth" end,
+            IsInGuild = function() return options.guild ~= false end,
+            GetGuildInfo = function() return "Test Guild" end,
+            IsInGroup = function() return false end, IsInRaid = function() return false end,
+            GetNumGroupMembers = function() return 0 end, InCombatLockdown = function() return false end,
+            C_GuildInfo = { GuildRoster = function() end },
+            C_PartyInfo = { InviteUnit = function(who) table.insert(client.invited, who) end },
+            C_Timer = {
+                After = function(delay, fn) Timer(delay, fn) end,
+                NewTicker = function(period, fn) return Timer(period, fn, period) end,
+            },
+            C_EncodingUtil = {
+                SerializeCBOR = Pack, DeserializeCBOR = function(text) return (Unpack(text, 1)) end,
+                CompressString = function(text) return text end, DecompressString = function(text) return text end,
+                EncodeBase64 = function(text)
+                    return (text:gsub(".", function(c) return ("%02x"):format(c:byte()) end))
+                end,
+                DecodeBase64 = function(text)
+                    return (text:gsub("%x%x", function(hex) return string.char(tonumber(hex, 16)) end))
+                end,
+            },
+            Enum = { SendAddonMessageResult = {
+                Success = 0, AddonMessageThrottle = 3, ChannelThrottle = 8, AddOnMessageLockdown = 11,
+            } },
+            C_ChatInfo = {
+                InChatMessagingLockdown = function() return client.locked end,
+                RegisterAddonMessagePrefix = function(prefix) assert(#prefix <= 16) end,
+                SendAddonMessage = function(prefix, text, channel)
+                    assert(#text <= 255, "message too long")
+                    assert(channel == "GUILD")
+                    if client.locked then return 11 end
+                    if client.tokens < 1 then
+                        client.throttled = client.throttled + 1
+                        return 3
+                    end
+                    client.tokens = client.tokens - 1
+                    world.sent = world.sent + 1
+                    local kind = text:sub(1, 1)
+                    world.byType[kind] = (world.byType[kind] or 0) + 1
+                    table.insert(world.mail, { prefix, text, channel, name })
+                    return 0
+                end,
+            },
+            -- Interface
+            CreateFrame = function(kind, _, parent, template)
+                local frame = client.NewFrame(kind, parent)
+                if template == "ButtonFrameTemplate" then frame.Inset = client.NewFrame("Frame", frame) end
+                if template == "InputBoxInstructionsTemplate" then
+                    frame.Instructions = client.NewFrame("FontString", frame)
+                end
+                if template and template:match("TabButtonTemplate$") then
+                    parent.Tabs = parent.Tabs or {}
+                    table.insert(parent.Tabs, frame)
+                end
+                return frame
+            end,
+            CreateScrollBoxListLinearView = function()
+                return { SetElementExtent = function() end, SetElementInitializer = function(view, _, init)
+                    view.init = init
+                end }
+            end,
+            ScrollUtil = { InitScrollBoxListWithScrollBar = function(box, _, view) box._view, box._pool = view, {} end },
+            ScrollBoxConstants = { RetainScrollPosition = true },
+            CreateDataProvider = function(items) return items end,
+            PanelTemplates_SetTab = function(frame, id) frame.selectedTab = id end,
+            PanelTemplates_SetNumTabs = function() end, PanelTemplates_TabResize = function() end,
+            ButtonFrameTemplate_HidePortrait = function() end, GameTooltip_Hide = function() end,
+            StaticPopup_ShowCustomGenericConfirmation = function(data) data.callback() end,
+            ChatFrameUtil = { GetActiveWindow = function() end,
+                SendTell = function(who) table.insert(client.whispers, who) end },
+            IsModifiedClick = function() return true end, GetCursorInfo = function() end,
+            ClearCursor = function() end, GetCursorPosition = function() return 5, 5 end,
+            C_Item = {
+                GetItemInfoInstant = function(link)
+                    return tonumber(link:match("item:(%d+)")) or (link == "Flask of Titans" and 13510 or nil)
+                end,
+                GetItemNameByID = function(id) return id == 13510 and "Flask of Titans" or nil end,
+                GetItemIconByID = function() return 1 end, GetItemQualityByID = function() return 1 end,
+                GetItemCount = function(id) return client.itemCounts[id] or 0 end,
+            },
+            Item = { CreateFromItemID = function() return {
+                IsItemDataCached = function() return false end, ContinueOnItemLoad = function(_, fn) fn() end,
+            } end },
+            ITEM_QUALITY_COLORS = { [1] = { hex = "|cffffffff" } },
+            RAID_CLASS_COLORS = { WARRIOR = { WrapTextInColorCode = function(_, text) return text end } },
+            CANCEL = "Cancel", UISpecialFrames = {}, SlashCmdList = {},
+            MinimalSliderWithSteppersMixin = { Label = { Right = 1 } },
+            Settings = {
+                VarType = { Boolean = 1, Number = 2 },
+                RegisterVerticalLayoutCategory = function() return { GetID = function() return 1 end } end,
+                RegisterAddOnSetting = function() return { SetValueChangedCallback = function() end } end,
+                CreateCheckbox = function() end, CreateSlider = function() end,
+                CreateSliderOptions = function() return { SetLabelFormatter = function() end } end,
+                RegisterAddOnCategory = function() end, OpenToCategory = function() end,
+            },
+            GuildManagerDB = options.db,
+        }
+        api.UIParent, api.Minimap = client.NewFrame("Frame"), client.NewFrame("Frame")
+        api.GameTooltip, api.StackSplitFrame = client.NewFrame("Frame"), client.NewFrame("Frame")
+        for _, lib in ipairs({ "string", "table", "math", "pairs", "ipairs", "type", "tostring", "tonumber",
+            "select", "next", "pcall", "error", "assert", "unpack" }) do
+            api[lib] = _G[lib]
+        end
+        client.env = setmetatable({}, {
+            __index = function(_, key)
+                if api[key] == nil then client.missingGlobals[key] = true end
+                return api[key]
+            end,
+            __newindex = function(_, key, value) client.writes[key] = true api[key] = value end,
+        })
+        client.api = api
+
+        function client.Fire(event, ...)
+            for _, frame in ipairs(client.events[event] or {}) do Run(frame, "OnEvent", event, ...) end
+        end
+
+        client.ns = {}
+        for _, file in ipairs(tocFiles) do
+            LoadIn(sources[file], "@" .. file, client.env)(ADDON, client.ns)
+        end
+        client.Fire("ADDON_LOADED", ADDON)
+        client.Fire("PLAYER_LOGIN")
+        table.insert(world.clients, client)
+        return client
+    end
+
+    -- Saved data as it would be on disk.
+    function world.Logout(client)
+        client.online = false
+        return client.api.GuildManagerDB
+    end
+
+    function world.Run(seconds)
+        local stop = world.now + seconds
+        while world.now < stop do
+            world.now = world.now + 0.25
+            for _, client in ipairs(world.clients) do
+                if client.online then
+                    client.tokens = math.min(10, client.tokens + 0.25)
+                    local due, keep = {}, {}
+                    for _, timer in ipairs(client.timers) do
+                        if timer.at <= world.now then
+                            table.insert(due, timer)
+                            if timer.period then
+                                timer.at = timer.at + timer.period
+                                table.insert(keep, timer)
+                            end
+                        else
+                            table.insert(keep, timer)
+                        end
+                    end
+                    client.timers = keep
+                    for _, timer in ipairs(due) do timer.fn() end
+                end
+            end
+            local mail = world.mail
+            world.mail = {}
+            for _, message in ipairs(mail) do
+                for _, client in ipairs(world.clients) do
+                    if client.online and not client.locked then
+                        if client.name ~= message[4] and math.random() < world.lossRate then
+                            world.lost = world.lost + 1
+                        else
+                            client.Fire("CHAT_MSG_ADDON", message[1], message[2], message[3], message[4])
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return world
+end
+
+return wow

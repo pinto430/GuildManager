@@ -1,0 +1,74 @@
+# Guild Manager
+
+A World of Warcraft: Forever addon for planning guild raids and trading within the guild.
+Data is shared directly between guild members who have the addon.
+
+**Status:** 0.1.0. The sync logic is tested in simulation, but nothing has been tested in
+the game yet. See [First test in game](#first-test-in-game).
+
+## Features
+
+- **Raids:** date and time, spots for tanks, healers and damage, notes, and a live count of
+  open spots. Members sign up with a role and a note. The leader confirms, benches and invites.
+- **Required items:** each raid lists what to bring. You see how many you have, bank
+  included, and can ask the guild for what's missing.
+- **For sale** and **Requests:** post an item with quantity, price and note. Others reply
+  with how many they want or can supply.
+- **Sync:** at login, right after every change, and every few minutes.
+- Minimap button (drag to move), settings page and chat messages for new posts.
+
+| Command | Does |
+|---|---|
+| `/gman` | Open or close the window |
+| `/gman sync` | Check for updates now |
+| `/gman status` | Show the sync status |
+| `/gman settings` | Open the settings |
+
+## Good to know
+
+- **Sync only works between members who are online with the addon.** Any member passes on
+  everyone's data, so the author doesn't have to be online.
+- **Sync pauses inside dungeons, raids and PvP matches.** The game blocks addon messages
+  there. It catches up when you leave.
+- Trial accounts can't send addon messages, so they can read but not post.
+- Any guild member can create raids. Only the author can edit or cancel a post.
+- Posts belong to a character, not an account.
+- Raids disappear 12 hours after they start, and listings after 14 days.
+
+## Install
+
+Copy the inner `GuildManager` folder into `World of Warcraft\_forever_\Interface\AddOns`,
+then restart the game.
+
+## Development
+
+```
+GuildManager/   the addon; this folder is what the game loads
+tests/          simulated guild with several clients
+docs/sync.md    how syncing works, and why
+scripts/        link.ps1 links the addon into the game folder
+```
+
+Link once with `powershell -ExecutionPolicy Bypass -File scripts\link.ps1`. After that,
+save and type `/reload`. Restart the game if you added files or changed the `.toc`.
+
+```
+luacheck GuildManager
+lua5.1 tests/run.lua
+```
+
+GitHub runs both on every push to `main` and every pull request.
+
+**To release:** update the version in the `.toc` and [CHANGELOG.md](CHANGELOG.md), commit,
+then push a matching tag such as `v0.1.0`. GitHub builds the zip and creates the release.
+
+### First test in game
+
+The simulation can't check layout or real game behaviour. With `/console scriptErrors 1` on:
+
+1. Open every tab. Create a raid with a required item, edit it, sign up, cancel it.
+2. Shift-click and drag an item into the item box, including a stack.
+3. With a second guild member on the addon: check that a new raid appears for both within
+   seconds, and that names show as "First Surname".
+4. Log one out, change something on the other, log back in, and wait about 30 seconds.
+5. Enter a dungeon: `/gman status` should say sync is paused. Leave, and check it catches up.

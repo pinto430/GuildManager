@@ -1,0 +1,170 @@
+-- Startup, shared helpers and slash commands.
+local addonName, ns = ...
+
+ns.DAY = 24 * 60 * 60
+
+local DEFAULTS = {
+    showMinimapButton = true,
+    minimapAngle = 225, -- degrees, counterclockwise from the right
+    windowScale = 100, -- percent
+    syncMinutes = 5,
+    alerts = true,
+}
+
+-- Tiny event bus between the data layer and the UI.
+local listeners = {}
+
+function ns.On(event, callback)
+    listeners[event] = listeners[event] or {}
+    table.insert(listeners[event], callback)
+end
+
+function ns.Fire(event, ...)
+    for _, callback in ipairs(listeners[event] or {}) do
+        callback(...)
+    end
+end
+
+function ns.Now()
+    return GetServerTime()
+end
+
+function ns.Print(text)
+    print("|cff66ccffGuild Manager:|r " .. text)
+end
+
+-- Makes text safe to show and send: no color/link codes or control characters,
+-- and cut to a byte limit without splitting a UTF-8 character.
+function ns.CleanText(text, maxBytes)
+    if type(text) ~= "string" then return "" end
+    text = strtrim((text:gsub("[%c|]", "")))
+    if #text > maxBytes then
+        local cut = maxBytes
+        while cut > 0 do
+            local nextByte = text:byte(cut + 1)
+            if nextByte < 128 or nextByte >= 192 then break end
+            cut = cut - 1
+        end
+        text = strtrim(text:sub(1, cut))
+    end
+    return text
+end
+
+-- Returns the value as a whole number within the limits, or nil if it isn't a number.
+function ns.CleanInteger(value, low, high)
+    if type(value) ~= "number" or value ~= value then return nil end
+    return math.floor(math.max(low, math.min(high, value)))
+end
+
+-- An item is { i = itemID or nil, n = name, q = quantity }.
+function ns.CleanItem(item)
+    if type(item) ~= "table" then return nil end
+    local name = ns.CleanText(item.n, 60)
+    if name == "" then return nil end
+    return {
+        i = item.i and ns.CleanInteger(item.i, 1, 2 ^ 31 - 1),
+        n = name,
+        q = ns.CleanInteger(item.q, 1, 9999) or 1,
+    }
+end
+
+-- Forever characters have a first name and a surname. UnitName returns the surname
+-- where other WoW versions return the realm, and addon messages arrive from
+-- "First Surname".
+local function ReadPlayerName()
+    local first, second = UnitName("player")
+    if second and second ~= "" and second ~= GetNormalizedRealmName() then
+        return first .. " " .. second
+    end
+    return first
+end
+
+-- Removes our own realm from a sender name, in case the game adds it.
+function ns.NormalizeName(name)
+    local realm = GetNormalizedRealmName()
+    if realm and realm ~= "" then
+        local suffix = "-" .. realm
+        if name:sub(-#suffix) == suffix then
+            return name:sub(1, -#suffix - 1)
+        end
+    end
+    return name
+end
+
+-- Our own guild messages come back to us, which shows the exact name others see.
+-- If it differs from what we worked out, trust it and remember it.
+function ns.ConfirmPlayerName(name)
+    if name ~= ns.me then
+        ns.me = name
+        ns.db.names[UnitGUID("player")] = name
+        ns.Fire("changed")
+    end
+end
+
+local function UpdateGuild()
+    local guildName = IsInGuild() and GetGuildInfo("player")
+    local key = guildName and (guildName .. "|" .. (GetRealmName() or "")) or nil
+    if key == ns.guildKey then return end
+    ns.guildKey = key
+    ns.guildName = guildName or nil
+    ns.Store.Open(key)
+    if key then
+        ns.Sync.Start()
+    else
+        ns.Sync.Stop()
+    end
+    ns.Fire("changed")
+end
+
+local events = CreateFrame("Frame")
+events:RegisterEvent("ADDON_LOADED")
+events:RegisterEvent("PLAYER_LOGIN")
+events:RegisterEvent("PLAYER_GUILD_UPDATE")
+events:RegisterEvent("GUILD_ROSTER_UPDATE")
+
+local loggedIn = false
+
+events:SetScript("OnEvent", function(_, event, arg1)
+    if event == "ADDON_LOADED" and arg1 == addonName then
+        GuildManagerDB = GuildManagerDB or {}
+        for key, value in pairs(DEFAULTS) do
+            if GuildManagerDB[key] == nil then
+                GuildManagerDB[key] = value
+            end
+        end
+        GuildManagerDB.guilds = GuildManagerDB.guilds or {}
+        GuildManagerDB.names = GuildManagerDB.names or {}
+        ns.db = GuildManagerDB
+        ns.RegisterSettings()
+        ns.UpdateMinimapButton()
+    elseif event == "PLAYER_LOGIN" then
+        -- UnitName isn't reliable on Forever before this point.
+        loggedIn = true
+        ns.me = ns.db.names[UnitGUID("player")] or ReadPlayerName()
+        ns.myClass = select(2, UnitClass("player"))
+        ns.Comm.Start()
+        C_GuildInfo.GuildRoster() -- ask for guild data
+        UpdateGuild()
+    elseif loggedIn and (event == "PLAYER_GUILD_UPDATE" or event == "GUILD_ROSTER_UPDATE") then
+        UpdateGuild()
+    end
+end)
+
+function GuildManager_OnCompartmentClick()
+    ns.ToggleWindow()
+end
+
+SLASH_GUILDMANAGER1 = "/gman"
+SLASH_GUILDMANAGER2 = "/guildmanager"
+SlashCmdList.GUILDMANAGER = function(message)
+    local command = strtrim(message):lower()
+    if command == "settings" then
+        ns.OpenSettings()
+    elseif command == "sync" then
+        ns.Print(ns.Sync.Now() and "Checking for updates..." or ns.Sync.StatusText())
+    elseif command == "status" then
+        ns.Print(ns.Sync.StatusText())
+    else
+        ns.ToggleWindow()
+    end
+end
