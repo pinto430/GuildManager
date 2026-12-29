@@ -38,6 +38,8 @@ the game yet. See [First test in game](#first-test-in-game).
 - **Members:** level, item level, dual spec, professions, attunements and dungeon keys of each
   member, and how many of the last 30 days' raids they joined. Filter by role, or by who has or
   lacks a key. The roster of a raid shows which other role someone can switch to.
+- **Alts:** name your main in Setup and your characters are shown together, with who is online on which.
+  A raid marks players who signed up on more than one character.
 - **Setup:** a short wizard the first time you open the window. It tests syncing, asks for your
   specs, and opens your professions so their recipes can be shared.
 
@@ -74,7 +76,10 @@ the game yet. See [First test in game](#first-test-in-game).
   amount to. Everything else in the Members tab is read automatically.
 - A key counts if it's in your bags, bank or key ring. Only Onyxia's Lair needs an item per player.
 - Only members with the addon appear in the Members tab, and drop off after 90 days without playing.
-- Posts belong to a character, not an account.
+- Posts belong to a character, not an account, and so do ranks and permissions. Linking alts doesn't
+  change that.
+- Linking is optional and tells the whole guild which characters are yours. It covers the characters on one
+  WoW account, each once you log in to it. Others can't check a link, so don't trust it with anything important.
 - Raids disappear 12 hours after they start, and listings after 14 days.
 - A raid is recorded if at least half the group is in the guild, and someone whose rank can
   record raids is there with the addon. It is shared after that person leaves the raid.

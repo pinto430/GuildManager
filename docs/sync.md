@@ -89,7 +89,9 @@ are ignored.
 
 [Members.lua](../GuildManager/Members.lua) keeps one record per character: class, level, item level,
 primary and secondary spec, and which attunement items it has. A new key or spec is shared at
-once, level and gear at most every 15 minutes. Attendance isn't shared; each addon counts it from
+once, level and gear at most every 15 minutes. An alt's record names its main. Nobody can check that, so
+it only groups characters on screen and never gives permissions. 0.4.0 drops the name when it passes a
+record on; it comes back with the alt's next change. Attendance isn't shared; each addon counts it from
 the raid history.
 
 ## Trust

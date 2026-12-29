@@ -85,6 +85,10 @@ local function CreateRosterRow(pane)
             for _, item in ipairs(signup.b or {}) do
                 GameTooltip:AddLine(("Brings %s x%d"):format(UI.ItemName(item), item.q), 1, 1, 1)
             end
+            if entry.others then
+                GameTooltip:AddLine("Same player, also signed up: " .. table.concat(entry.others, ", "),
+                    1, 0.5, 0.25, true)
+            end
             if signup.n ~= "" then GameTooltip:AddLine(signup.n, 1, 0.82, 0, true) end
             GameTooltip:Show()
         end)
@@ -133,7 +137,7 @@ local function UpdateRosterRow(pane)
         local _, other = Members.SpecsFor(entry.name, signup.ro)
         row.other:SetShown(other ~= nil)
         if other then row.other:SetAtlas(Raids.Role(other.role).atlas) end
-        row.name:SetText(UI.PlayerName(entry.name, signup.c))
+        row.name:SetText((entry.others and "|cffff8040!|r " or "") .. UI.PlayerName(entry.name, signup.c))
         row.status:SetText(DescribeStatus(entry))
         row.note:SetText(signup.n)
         local canPick = Raids.IsMine(pane.raid) and (entry.place == "going" or entry.place == "standby")
@@ -478,7 +482,16 @@ local function CreateDetail(parent, pane)
                     or "Sign up to join the standby line.")
             end
         end
-        self.place:SetText(text)
+        local others, doubled = Raids.OthersComing(pane.roster, ns.me), 0
+        for _, answer in ipairs(pane.roster) do
+            if answer.others then doubled = doubled + 1 end
+        end
+        if others[1] then
+            text = ("%s |cffff8040Also signed up: %s.|r"):format(text, table.concat(others, ", "))
+        elseif doubled > 0 and Raids.IsMine(raid) then
+            text = ("%s |cffff8040! marks %d characters of players signed up more than once.|r"):format(text, doubled)
+        end
+        self.place:SetText(strtrim(text))
     end
 
     function detail:Refresh(raid)

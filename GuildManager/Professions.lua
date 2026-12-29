@@ -116,11 +116,7 @@ function Professions.List()
     for _, record in ipairs(Store.List("P")) do
         if Permissions.IsMember(record.a) then table.insert(list, record) end
     end
-    table.sort(list, function(a, b)
-        local first, second = Permissions.IsOnline(a.a), Permissions.IsOnline(b.a)
-        if first ~= second then return first end
-        return a.a < b.a
-    end)
+    ns.Members.SortByOnline(list)
     return list
 end
 
@@ -168,14 +164,17 @@ function Professions.Find(entry, text)
 end
 
 -- Every profession in the guild with its members, by name:
---   { line, name, members = { { record, entry, matches } } }
--- Members are listed online first, then by skill. With a search text, only those whose
--- name, profession, specialization or recipes match are listed. matches is the number of matching recipes.
+--   { line, name, members = { { record, entry, isOnline, matches } } }
+-- Members are listed online first (on any character), then by skill. With a search text, only
+-- those whose name, main, profession, specialization or recipes match are listed.
+-- matches is the number of matching recipes.
 function Professions.Groups(search)
     local groups, byLine = {}, {}
     local text = search:lower()
     for _, record in ipairs(Professions.List()) do
-        local nameMatches = record.a:lower():find(text, 1, true) ~= nil
+        local isOnline = ns.Members.OnlineAs(record.a) ~= nil
+        local people = record.a .. "\n" .. (ns.Members.AltOf(record.a) or "")
+        local nameMatches = people:lower():find(text, 1, true) ~= nil
         for _, entry in ipairs(record.d.p) do
             local matches = search ~= "" and #Professions.Find(entry, search) or 0
             local words = (entry.n .. "\n" .. (Professions.Specialization(entry) or "")):lower()
@@ -187,7 +186,8 @@ function Professions.Groups(search)
                     table.insert(groups, group)
                 end
                 table.insert(group.members, {
-                    record = record, entry = entry, matches = matches > 0 and matches or nil,
+                    record = record, entry = entry, isOnline = isOnline,
+                    matches = matches > 0 and matches or nil,
                 })
             end
         end
@@ -198,8 +198,7 @@ function Professions.Groups(search)
     end)
     for _, group in ipairs(groups) do
         table.sort(group.members, function(a, b)
-            local first, second = Permissions.IsOnline(a.record.a), Permissions.IsOnline(b.record.a)
-            if first ~= second then return first end
+            if a.isOnline ~= b.isOnline then return a.isOnline end
             if a.entry.k ~= b.entry.k then return a.entry.k > b.entry.k end
             return a.record.a < b.record.a
         end)

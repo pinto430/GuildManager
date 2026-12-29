@@ -75,6 +75,59 @@ end
 
 -- Step 2 ---------------------------------------------------------------------------------
 
+local function CreateAltForm(parent)
+    local form = CreateFrame("Frame", nil, parent)
+    local heading = UI.Label(form, "Your main (optional)", "GameFontNormal")
+    heading:SetPoint("TOPLEFT")
+    local text = UI.Label(form, "Shows the guild which characters are yours. This counts for every character on "
+        .. "this WoW account that is in this guild, once you log in to it. If you have a second account, enter the "
+        .. "same main there.", "GameFontHighlightSmall")
+    text:SetPoint("TOPLEFT", 0, -20)
+    text:SetPoint("TOPRIGHT", 0, -20)
+
+    local function Choose(name)
+        form.unknown = not Members.ChooseMain(name) and name or nil
+        form:Refresh()
+    end
+    form.box = UI.EditBox(form, 200, "Name of your main", 80)
+    form.box:SetPoint("TOPLEFT", 6, -86)
+    local function Save()
+        form.box:ClearFocus()
+        Choose(ns.CleanText(form.box:GetText(), 80))
+    end
+    form.box:SetScript("OnEnterPressed", Save)
+    local save = UI.Button(form, "Save", 60, Save)
+    save:SetPoint("LEFT", form.box, "RIGHT", 6, 0)
+    local this = UI.Button(form, "This is my main", 120, function() Choose(ns.me) end)
+    this:SetPoint("TOPLEFT", 0, -114)
+    form.unlink = UI.Button(form, "Unlink", 70, function() Choose("") end)
+    form.unlink:SetPoint("LEFT", this, "RIGHT", 6, 0)
+    form.status = UI.Label(form, "", "GameFontHighlightSmall")
+    form.status:SetPoint("TOPLEFT", 0, -146)
+    form.status:SetPoint("TOPRIGHT", 0, -146)
+
+    function form:Refresh()
+        local main = Members.OwnMain()
+        -- Only when it changed, so a refresh never overwrites typing.
+        if main ~= self.shown then
+            self.shown = main
+            self.box:SetText(main or "")
+        end
+        self.unlink:SetShown(main ~= nil)
+        if self.unknown then
+            self.status:SetText(("|cffff4040Nobody in the guild is called %s. Enter the full name.|r")
+                :format(self.unknown))
+        elseif not main then
+            self.status:SetText("Not linked. The guild sees each character by itself.")
+        else
+            local names = Members.Characters(ns.me)
+            self.status:SetText((main == ns.me and "This is your main." or "This is an alt of " .. main .. ".")
+                .. (names[2] and "\nLinked so far: " .. table.concat(names, ", ") or ""))
+        end
+    end
+    return form
+end
+
 local function CreateCharacterStep(parent)
     local step = CreateFrame("Frame", nil, parent)
     step.text = "Choose the specs of your dual spec, so raid leaders see what you can switch to. Level, "
@@ -107,7 +160,12 @@ local function CreateCharacterStep(parent)
     step.attunements:SetPoint("BOTTOMLEFT", 4, 4)
     step.attunements:SetWidth(440)
 
+    step.alts = CreateAltForm(step)
+    step.alts:SetPoint("TOPLEFT", 460, 0)
+    step.alts:SetPoint("BOTTOMRIGHT", -4, 4)
+
     function step:Refresh()
+        self.alts:Refresh()
         local mine, hasDual = Members.Mine(), GetNumSpecGroups() > 1
         for which, dropdown in pairs(self.specs) do
             local key = mine[which] or ""

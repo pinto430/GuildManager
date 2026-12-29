@@ -276,11 +276,24 @@ local function AssignPlaces(raid, roster)
     end
 end
 
+-- Which other characters of someone's player could come, by name.
+function Raids.OthersComing(roster, name)
+    local others, main = {}, ns.Members.MainOf(name)
+    for _, entry in ipairs(roster) do
+        if entry.name ~= name and entry.place ~= "no" and ns.Members.MainOf(entry.name) == main then
+            table.insert(others, entry.name)
+        end
+    end
+    table.sort(others)
+    return others
+end
+
 -- Everyone who answered, in display order. Each entry has:
 --   signup, name, pick
 --   place     "going", "standby", "maybe" or "no"
 --   queue     position in the standby line for their role
 --   outdated  true if they answered before the time changed
+--   others    names of the same player's other characters that could come too, or nil
 function Raids.Roster(raid)
     local roster = {}
     for _, signup in ipairs(Store.List("S", raid.id)) do
@@ -293,6 +306,10 @@ function Raids.Roster(raid)
         })
     end
     AssignPlaces(raid, roster)
+    for _, entry in ipairs(roster) do
+        local others = entry.place ~= "no" and Raids.OthersComing(roster, entry.name) or {}
+        entry.others = others[1] and others or nil
+    end
     table.sort(roster, function(a, b)
         if a.place ~= b.place then return PLACE_ORDER[a.place] < PLACE_ORDER[b.place] end
         local first, second = a.signup.d.ro, b.signup.d.ro

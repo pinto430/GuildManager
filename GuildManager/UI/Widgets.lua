@@ -225,6 +225,19 @@ function UI.PlayerName(name, class)
     return color and color:WrapTextInColorCode(name) or name
 end
 
+-- Whether a player is online, on this character or another. isLong names the other one.
+function UI.OnlineText(name, isLong)
+    local current = ns.Members.OnlineAs(name)
+    if not current then return "|cff888888Offline|r" end
+    if current == name then return "|cff40ff40Online|r" end
+    return "|cff40ff40" .. (isLong and "Online as " .. current or "On alt") .. "|r"
+end
+
+-- Starts a whisper to the character the player is on.
+function UI.Whisper(name)
+    ChatFrameUtil.SendTell(ns.Members.OnlineAs(name) or name)
+end
+
 local itemBoxes = {}
 
 -- A box for choosing an item: shift-click one, drag one in, or type a name.

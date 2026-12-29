@@ -28,15 +28,18 @@ Members.ATTUNEMENTS = {
 }
 
 -- Contents: c class, l level, i item level (equipped), s primary spec, o secondary
---   spec, a list of attunement keys. The specs are nil until chosen.
+--   spec, a list of attunement keys, m the player's main if this is an alt. The specs are
+--   nil until chosen. 0.4.0 drops m when it passes a record on.
 Store.DefineKind("M", false, function(data)
     local level = ns.CleanInteger(data.l, 1, 999)
     if not level then return nil end
     local clean = { l = level, i = ns.CleanInteger(data.i, 0, 9999) or 0, a = {} }
+    local main = ns.CleanText(data.m, 80)
+    clean.m = main ~= "" and main or nil
     clean.c = type(data.c) == "string" and data.c:match("^%u+$") and data.c:sub(1, 20) or nil
-    local main, off = Profiles.Spec(data.s), Profiles.Spec(data.o)
-    clean.s = main and main.class == clean.c and main.key or nil
-    clean.o = off and off.class == clean.c and off ~= main and off.key or nil
+    local primary, off = Profiles.Spec(data.s), Profiles.Spec(data.o)
+    clean.s = primary and primary.class == clean.c and primary.key or nil
+    clean.o = off and off.class == clean.c and off ~= primary and off.key or nil
     local has = {}
     for index = 1, type(data.a) == "table" and #Members.ATTUNEMENTS or 0 do
         if type(data.a[index]) == "string" then has[data.a[index]] = true end
@@ -46,6 +49,94 @@ Store.DefineKind("M", false, function(data)
     end
     return clean
 end)
+
+-- Mains and alts -------------------------------------------------------------------------
+--
+-- Each alt names its main. Anyone can claim to be someone's alt, so this only changes what is
+-- shown. Never use it to decide what someone may do.
+
+local links, linkedAt -- worked out once per frame, as lists ask for every row
+
+-- Follows alts to their main, as the main may since have become an alt too. While a changed
+-- main hasn't reached all characters they can point in a circle; then everyone picks the
+-- first by name.
+local function FindMain(name, claims)
+    local seen = {}
+    while claims[name] do
+        if seen[name] then
+            local first, other = name, claims[name]
+            while other ~= name do
+                if other < first then first = other end
+                other = claims[other]
+            end
+            return first
+        end
+        seen[name] = true
+        name = claims[name]
+    end
+    return name
+end
+
+-- { mains = { [name] = main }, people = { [main] = names, the main first } }
+local function Links()
+    if links and linkedAt == GetTime() then return links end
+    local claims = {}
+    links, linkedAt = { mains = {}, people = {} }, GetTime()
+    for _, record in ipairs(Store.List("M")) do
+        local main = record.d.m
+        if main and main ~= record.a and Permissions.IsMember(record.a) and Permissions.IsMember(main) then
+            claims[record.a] = main
+        end
+    end
+    for name in pairs(claims) do
+        local main = FindMain(name, claims)
+        links.people[main] = links.people[main] or { main }
+        links.mains[name] = main
+        if name ~= main then table.insert(links.people[main], name) end
+    end
+    for main, names in pairs(links.people) do
+        table.sort(names, function(a, b)
+            if (a == main) ~= (b == main) then return a == main end
+            return a < b
+        end)
+    end
+    return links
+end
+ns.On("changed", function() links = nil end)
+
+-- The player's main, which is the name itself for a main or a character that isn't linked.
+function Members.MainOf(name)
+    return Links().mains[name] or name
+end
+
+-- The main if this is an alt, or nil.
+function Members.AltOf(name)
+    local main = Members.MainOf(name)
+    return main ~= name and main or nil
+end
+
+-- The names of all characters of the same player, the main first.
+function Members.Characters(name)
+    return Links().people[Members.MainOf(name)] or { name }
+end
+
+-- The character this player is on now: the one asked for if possible. Nil if offline.
+function Members.OnlineAs(name)
+    if Permissions.IsOnline(name) then return name end
+    for _, other in ipairs(Members.Characters(name)) do
+        if Permissions.IsOnline(other) then return other end
+    end
+end
+
+-- Online players first, whichever character they are on, then by name.
+function Members.SortByOnline(records)
+    local isOnline = {}
+    for _, record in ipairs(records) do isOnline[record.a] = Members.OnlineAs(record.a) ~= nil end
+    table.sort(records, function(a, b)
+        if isOnline[a.a] ~= isOnline[b.a] then return isOnline[a.a] end
+        return a.a < b.a
+    end)
+end
 
 -- Reading ------------------------------------------------------------------------------
 
@@ -65,25 +156,42 @@ local function Fits(data, filter)
     return main ~= nil and main.role == filter or off ~= nil and off.role == filter
 end
 
--- Members who shared their character: those online first, then by name. The search looks
--- at names and specs, which include the class.
+-- Characters members shared: those online first, then by name. The search looks at names,
+-- also of the main, and specs, which include the class.
 function Members.List(filter, search)
     local list, text = {}, search:lower()
     for _, record in ipairs(Store.List("M")) do
         local main, off = Profiles.Spec(record.d.s), Profiles.Spec(record.d.o)
         local words = table.concat({
-            record.a, record.d.c or "", main and main.name or "", off and off.name or "",
+            record.a, record.d.c or "", main and main.name or "", off and off.name or "", Members.AltOf(record.a) or "",
         }, "\n")
         if Permissions.IsMember(record.a) and Fits(record.d, filter) and words:lower():find(text, 1, true) then
             table.insert(list, record)
         end
     end
-    table.sort(list, function(a, b)
-        local first, second = Permissions.IsOnline(a.a), Permissions.IsOnline(b.a)
-        if first ~= second then return first end
-        return a.a < b.a
-    end)
+    Members.SortByOnline(list)
     return list
+end
+
+-- The same characters grouped by player: { { record of the main, alts = { records } } }.
+-- Without a record of the main, the first alt takes its place.
+function Members.People()
+    local people, byMain = {}, {}
+    for _, record in ipairs(Members.List("all", "")) do
+        local main = Members.MainOf(record.a)
+        local person = byMain[main]
+        if not person then
+            person = { record = record, alts = {} }
+            byMain[main] = person
+            table.insert(people, person)
+        elseif record.a == main then
+            table.insert(person.alts, 1, person.record)
+            person.record = record
+        else
+            table.insert(person.alts, record)
+        end
+    end
+    return people
 end
 
 -- For someone's sign-up: their spec for that role, and the dual spec they could switch to
@@ -132,6 +240,12 @@ local function HasItem(itemID)
     return false
 end
 
+-- The main chosen on this WoW account for this guild, or nil if the characters aren't linked.
+function Members.OwnMain()
+    local main = ns.guildKey and ns.db.mains[ns.guildKey]
+    return main and Permissions.IsMember(main) and main or nil
+end
+
 -- What we share about our character, read now.
 function Members.Mine()
     local specs = Profiles.OwnSpecs()
@@ -139,6 +253,8 @@ function Members.Mine()
     local data = {
         c = ns.myClass, l = UnitLevel("player"), i = math.floor(equipped or 0), s = specs.s, o = specs.o, a = {},
     }
+    local main = Members.OwnMain()
+    if main ~= ns.me then data.m = main end
     for _, attunement in ipairs(Members.ATTUNEMENTS) do
         if HasItem(attunement.i) then table.insert(data.a, attunement.key) end
     end
@@ -147,7 +263,7 @@ end
 
 -- "now" if something important changed, "later" for level, gear and lost keys.
 local function Compare(old, new)
-    if old.s ~= new.s or old.o ~= new.o or old.c ~= new.c then return "now" end
+    if old.s ~= new.s or old.o ~= new.o or old.c ~= new.c or old.m ~= new.m then return "now" end
     for _, key in ipairs(new.a) do
         if not Members.Has(old, key) then return "now" end
     end
@@ -186,6 +302,18 @@ function Members.ChooseSpec(which, key)
     if specs.o == specs.s then specs.o = nil end
     Share()
     ns.Fire("changed")
+end
+
+-- Links all characters on this account to a main, by its name in any case. The others follow
+-- when they log in. An empty name unlinks them. Returns false if no guild member has that name.
+function Members.ChooseMain(text)
+    if not ns.guildKey then return false end
+    local name = text ~= "" and Permissions.FindMember(text) or nil
+    if text ~= "" and not name then return false end
+    ns.db.mains[ns.guildKey] = name
+    Share()
+    ns.Fire("changed")
+    return true
 end
 
 local events = CreateFrame("Frame")

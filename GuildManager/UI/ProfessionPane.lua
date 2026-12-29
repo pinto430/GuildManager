@@ -1,13 +1,9 @@
 -- Professions view of the Members tab: every profession with its members below, and the recipes of the selected one.
 local _, ns = ...
 
-local UI, Professions, Permissions = ns.UI, ns.Professions, ns.Permissions
+local UI, Professions, Permissions, Members = ns.UI, ns.Professions, ns.Permissions, ns.Members
 
 local LIST_WIDTH = 390
-
-local function OnlineText(name)
-    return Permissions.IsOnline(name) and "|cff40ff40Online|r" or "|cff888888Offline|r"
-end
 
 -- A row is either a profession heading or one of its members.
 local function CreateMemberRow(pane)
@@ -42,6 +38,15 @@ local function CreateMemberRow(pane)
             end
             pane:Refresh()
         end)
+        row:SetScript("OnEnter", function()
+            local main = row.item.record and Members.AltOf(row.item.record.a)
+            if not main then return end
+            GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+            GameTooltip:SetText(row.item.record.a)
+            GameTooltip:AddLine("Alt of " .. main, 1, 1, 1)
+            GameTooltip:Show()
+        end)
+        row:SetScript("OnLeave", GameTooltip_Hide)
     end
 end
 
@@ -61,11 +66,12 @@ local function UpdateMemberRow(pane)
         end
         row.heading:SetText("")
         row.count:SetText("")
-        row.name:SetText(UI.PlayerName(item.record.a, item.record.d.c))
+        row.name:SetText(UI.PlayerName(item.record.a, item.record.d.c)
+            .. (Members.AltOf(item.record.a) and " |cff888888(alt)|r" or ""))
         row.skill:SetText(tostring(item.entry.k))
         row.special:SetText(item.matches and ("|cffffffff%d match%s|r"):format(item.matches,
             item.matches == 1 and "" or "es") or Professions.Specialization(item.entry) or "")
-        row.online:SetText(OnlineText(item.record.a))
+        row.online:SetText(UI.OnlineText(item.record.a))
     end
 end
 
@@ -147,9 +153,7 @@ local function CreateDetail(parent, pane)
     detail.others:SetPoint("TOPLEFT", 10, -50)
     detail.others:SetPoint("TOPRIGHT", -10, -50)
     detail.others:SetWordWrap(false)
-    detail.whisper = UI.Button(detail, "Whisper", 90, function()
-        ChatFrameUtil.SendTell(pane.selected.record.a)
-    end)
+    detail.whisper = UI.Button(detail, "Whisper", 90, function() UI.Whisper(pane.selected.record.a) end)
     detail.whisper:SetPoint("TOPRIGHT", -8, -8)
     local body = CreateFrame("Frame", nil, detail, "InsetFrameTemplate")
     body:SetPoint("TOPLEFT", 6, -68)
@@ -170,9 +174,11 @@ local function CreateDetail(parent, pane)
         for _, other in ipairs(record.d.p) do
             if other.s ~= entry.s then table.insert(others, ("%s %d"):format(other.n, other.k)) end
         end
-        self.others:SetText(("%s, updated %s%s"):format(OnlineText(record.a), ns.FormatTime(record.r),
+        local main = Members.AltOf(record.a)
+        self.others:SetText(("%s%s, updated %s%s"):format(main and "Alt of " .. main .. ". " or "",
+            UI.OnlineText(record.a), ns.FormatTime(record.r),
             others[1] and ".  Also: " .. table.concat(others, ", ") or ""))
-        self.whisper:SetShown(record.a ~= ns.me)
+        self.whisper:SetShown(Members.MainOf(record.a) ~= Members.MainOf(ns.me))
         -- If only the member or the profession matched, show everything they can make.
         local recipes = Professions.Find(entry, member.matches and search or "")
         for _, recipe in ipairs(recipes) do recipe.crafter = record.a end

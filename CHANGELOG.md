@@ -9,7 +9,10 @@ with `## Version` in [GuildManager.toc](GuildManager/GuildManager.toc).
   who in the guild can make them. Request them one by one, or all of a quest at once.
 - Items typed by name, and those quests ask for, now show their icon and tooltip even if you have
   never seen the item. This needs the item's exact English name.
-- Works together with 0.4.0.
+- Alts: choose your main in Setup, once per WoW account. Members then shows one row per player that
+  opens to their alts, whispers go to the character they are on, and a raid marks players signed up on
+  more than one character. Optional, and it never changes what someone may do.
+- Works together with 0.4.0. Links to a main can stay missing for some until everyone updates.
 
 ## 0.4.0
 

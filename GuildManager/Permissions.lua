@@ -119,6 +119,14 @@ function Permissions.IsMember(name)
     return not isComplete or RankOf(name) ~= nil
 end
 
+-- The exact name of a guild member typed in any case, or nil.
+function Permissions.FindMember(text)
+    if ranks[text] or text == ns.me then return text end
+    for name in pairs(ranks) do
+        if name:lower() == text:lower() then return name end
+    end
+end
+
 function Permissions.IsOnline(name)
     return name == ns.me or online[name] == true
 end

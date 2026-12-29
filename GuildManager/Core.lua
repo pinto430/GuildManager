@@ -107,6 +107,9 @@ end
 -- If it differs from what we worked out, trust it and remember it.
 function ns.ConfirmPlayerName(name)
     if name ~= ns.me then
+        for guildKey, main in pairs(ns.db.mains) do
+            if main == ns.me then ns.db.mains[guildKey] = name end
+        end
         ns.me = name
         ns.db.names[UnitGUID("player")] = name
         ns.Fire("changed")
@@ -152,6 +155,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
         GuildManagerDB.places = GuildManagerDB.places or {}
         GuildManagerDB.recipes = GuildManagerDB.recipes or {}
         GuildManagerDB.members = GuildManagerDB.members or {}
+        GuildManagerDB.mains = GuildManagerDB.mains or {}
         GuildManagerDB.setupDone = GuildManagerDB.setupDone or {}
         GuildManagerDB.runs = GuildManagerDB.runs or {}
         ns.db = GuildManagerDB
