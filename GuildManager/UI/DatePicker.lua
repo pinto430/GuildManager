@@ -1,4 +1,5 @@
--- A month calendar for picking a raid's date. Days with raids are marked.
+-- A month calendar for picking a raid's date. Days with raids have a star, and those when raids
+-- reset a blue line.
 local _, ns = ...
 
 local UI, Raids, Dates = ns.UI, ns.Raids, ns.Dates
@@ -46,6 +47,11 @@ function ns.CreateDatePicker(parent, onPick)
         cell.selected = cell:CreateTexture(nil, "BACKGROUND", nil, 1)
         cell.selected:SetAllPoints()
         cell.selected:SetColorTexture(1, 0.82, 0, 0.35)
+        cell.reset = cell:CreateTexture(nil, "ARTWORK")
+        cell.reset:SetPoint("BOTTOMLEFT", 5, 2)
+        cell.reset:SetPoint("BOTTOMRIGHT", -5, 2)
+        cell.reset:SetHeight(2)
+        cell.reset:SetColorTexture(0.2, 0.6, 1, 0.9)
         cell.text = UI.Label(cell, "", "GameFontHighlightSmall")
         cell.text:SetPoint("CENTER")
         cell:SetMotionScriptsWhileDisabled(true)
@@ -54,9 +60,11 @@ function ns.CreateDatePicker(parent, onPick)
             onPick(cell.day)
         end)
         cell:SetScript("OnEnter", function()
-            if not cell.raids[1] then return end
+            local reset = ns.Lockouts.ResetOn(cell.day)
+            if not cell.raids[1] and not reset then return end
             GameTooltip:SetOwner(cell, "ANCHOR_RIGHT")
-            GameTooltip:SetText("Already planned")
+            GameTooltip:SetText(cell.raids[1] and "Already planned" or "Raids reset")
+            if reset then GameTooltip:AddLine("Raids reset at " .. date("%H:%M", reset), 0.4, 0.75, 1) end
             for _, raid in ipairs(cell.raids) do
                 GameTooltip:AddLine(("%s  %s"):format(date("%H:%M", raid.d.s), raid.d.t), 1, 1, 1)
             end
@@ -84,6 +92,7 @@ function ns.CreateDatePicker(parent, onPick)
             local canPick = cell.day >= today and cell.day <= latest
             cell:SetShown(day.month == month.month)
             cell:SetEnabled(canPick)
+            cell.reset:SetShown(ns.Lockouts.ResetOn(cell.day) ~= nil)
             cell.selected:SetShown(self.chosen ~= nil and Dates.IsSameDay(cell.day, self.chosen))
             cell.text:SetText((not canPick and "|cff666666%d|r" or cell.raids[1] and "|cffffd100%d*|r"
                 or Dates.IsSameDay(cell.day, today) and "|cff40ff40%d|r" or "%d"):format(day.day))

@@ -23,6 +23,11 @@ the game yet. See [First test in game](#first-test-in-game).
   needs in total. Players commit to items with their sign-up, and everyone sees what is covered. Plus
   recommended consumables for your spec. You see how many you have, bank included, and can
   ask the guild for what's missing.
+- **Lockouts:** you are warned before signing up for a raid your character is saved to, and the leader sees
+  it too. The calendar has a blue line at the weekly reset.
+- **Combat logs:** turn on "Record combat logs in raids" in Settings, and the game writes its combat log
+  while you raid. Upload the file to [Warcraft Logs](https://www.warcraftlogs.com), then use Add log link under
+  Raids > History. Everyone can copy the link there, or export the raid as a table.
 - **Management:** the guild master chooses what each rank can do: create raids, edit raid
   profiles, record raids, post guild requests, post requests and sell items. Officers can look but
   not change it; others don't see the tab.
@@ -81,6 +86,11 @@ the game yet. See [First test in game](#first-test-in-game).
 - Linking is optional and tells the whole guild which characters are yours. It covers the characters on one
   WoW account, each once you log in to it. Others can't check a link, so don't trust it with anything important.
 - Raids disappear 12 hours after they start, and listings after 14 days.
+- Lockouts only warn, as someone who is saved can still continue the same run. Raids of type Other aren't
+  checked. A second raid by the same leader that week counts as the same run.
+- Addons can't send files or open web pages, so logs are uploaded by hand and links are copied.
+  Warcraft Logs needs Options > Network > Advanced Combat Logging. The addon tells you if it's off.
+- A combat log you started yourself is never stopped. Only one person needs to record.
 - A raid is recorded if at least half the group is in the guild, and someone whose rank can
   record raids is there with the addon. It is shared after that person leaves the raid.
 - History is shared for 90 days. Members keep what they already received, but someone new only

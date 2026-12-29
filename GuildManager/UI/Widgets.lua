@@ -365,6 +365,55 @@ function UI.AskNumber(question, onAccept)
     })
 end
 
+function UI.AskText(question, maxLetters, onAccept)
+    StaticPopup_ShowCustomGenericInputBox({
+        text = "%s", text_arg1 = question, acceptText = ACCEPT, cancelText = CANCEL, maxLetters = maxLetters,
+        callback = onAccept,
+    })
+end
+
+-- A window with selected text to copy. Addons can't use the clipboard or open web pages.
+local copyWindow
+
+function UI.ShowCopy(title, text)
+    if not copyWindow then
+        copyWindow = CreateFrame("Frame", "GuildManagerCopyFrame", UIParent, "ButtonFrameTemplate")
+        copyWindow:SetSize(520, 320)
+        copyWindow:SetPoint("CENTER")
+        ButtonFrameTemplate_HidePortrait(copyWindow)
+        copyWindow:SetFrameStrata("DIALOG")
+        copyWindow:EnableMouse(true)
+        tinsert(UISpecialFrames, "GuildManagerCopyFrame") -- Escape closes it
+        copyWindow.Inset:ClearAllPoints()
+        copyWindow.Inset:SetPoint("TOPLEFT", 6, -26)
+        copyWindow.Inset:SetPoint("BOTTOMRIGHT", -6, 30)
+        local scroll = CreateFrame("ScrollFrame", nil, copyWindow, "ScrollFrameTemplate")
+        scroll:SetPoint("TOPLEFT", copyWindow.Inset, "TOPLEFT", 8, -8)
+        scroll:SetPoint("BOTTOMRIGHT", copyWindow.Inset, "BOTTOMRIGHT", -26, 8)
+        local box = CreateFrame("EditBox", nil, scroll)
+        box:SetMultiLine(true)
+        box:SetAutoFocus(false)
+        box:SetFontObject("ChatFontNormal")
+        box:SetWidth(470)
+        scroll:SetScrollChild(box)
+        box:SetScript("OnEscapePressed", function() copyWindow:Hide() end)
+        box:SetScript("OnTextChanged", function(_, isTyping)
+            if not isTyping then return end
+            box:SetText(copyWindow.text) -- it's only for copying
+            box:HighlightText()
+        end)
+        copyWindow.box = box
+        local hint = UI.Label(copyWindow, "Press Ctrl+C to copy, then Escape.", "GameFontHighlightSmall")
+        hint:SetPoint("BOTTOMLEFT", 12, 10)
+    end
+    copyWindow.text = text
+    copyWindow:SetTitle(title)
+    copyWindow:Show()
+    copyWindow.box:SetText(text)
+    copyWindow.box:SetFocus()
+    copyWindow.box:HighlightText()
+end
+
 function UI.Confirm(question, acceptText, onAccept)
     StaticPopup_ShowCustomGenericConfirmation({
         text = "%s", text_arg1 = question, callback = onAccept,

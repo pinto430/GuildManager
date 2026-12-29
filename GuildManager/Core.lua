@@ -9,6 +9,7 @@ local DEFAULTS = {
     windowScale = 100, -- percent
     syncMinutes = 5,
     alerts = true,
+    recordCombatLog = false,
 }
 
 -- Tiny event bus between the data layer and the UI.

@@ -29,13 +29,16 @@ Members.ATTUNEMENTS = {
 
 -- Contents: c class, l level, i item level (equipped), s primary spec, o secondary
 --   spec, a list of attunement keys, m the player's main if this is an alt. The specs are
---   nil until chosen. 0.4.0 drops m when it passes a record on.
+--   nil until chosen. g is true if they record combat logs in raids. k raid lockouts, see
+--   Lockouts.lua. 0.4.0 drops m, g and k when it passes a record on.
 Store.DefineKind("M", false, function(data)
     local level = ns.CleanInteger(data.l, 1, 999)
     if not level then return nil end
     local clean = { l = level, i = ns.CleanInteger(data.i, 0, 9999) or 0, a = {} }
     local main = ns.CleanText(data.m, 80)
     clean.m = main ~= "" and main or nil
+    clean.g = data.g == true or nil
+    clean.k = ns.Lockouts.Clean(data.k)
     clean.c = type(data.c) == "string" and data.c:match("^%u+$") and data.c:sub(1, 20) or nil
     local primary, off = Profiles.Spec(data.s), Profiles.Spec(data.o)
     clean.s = primary and primary.class == clean.c and primary.key or nil
@@ -211,6 +214,12 @@ function Members.SpecsFor(name, role)
     return match, other
 end
 
+-- Whether someone turned on recording combat logs in raids.
+function Members.RecordsLog(name)
+    local record = Store.Get(name .. "/member")
+    return record ~= nil and not record.x and record.d.g == true
+end
+
 -- How many recently recorded guild raids someone was in, out of how many, and over how many days.
 function Members.Attendance(name)
     local attended, total = 0, 0
@@ -255,6 +264,10 @@ function Members.Mine()
     }
     local main = Members.OwnMain()
     if main ~= ns.me then data.m = main end
+    data.g = ns.db.recordCombatLog or nil
+    -- The game takes a moment to tell. Until then, keep what we shared before.
+    local old = ns.me and Store.Get(ns.me .. "/member")
+    data.k = ns.Lockouts.Mine() or old and old.d.k
     for _, attunement in ipairs(Members.ATTUNEMENTS) do
         if HasItem(attunement.i) then table.insert(data.a, attunement.key) end
     end
@@ -263,7 +276,8 @@ end
 
 -- "now" if something important changed, "later" for level, gear and lost keys.
 local function Compare(old, new)
-    if old.s ~= new.s or old.o ~= new.o or old.c ~= new.c or old.m ~= new.m then return "now" end
+    if old.s ~= new.s or old.o ~= new.o or old.c ~= new.c or old.m ~= new.m or old.g ~= new.g
+        or ns.Lockouts.Signature(old.k) ~= ns.Lockouts.Signature(new.k) then return "now" end
     for _, key in ipairs(new.a) do
         if not Members.Has(old, key) then return "now" end
     end
@@ -272,7 +286,7 @@ end
 
 local sharePending = false
 
-local function Share()
+function Members.Share()
     if not ns.me or not Store.IsOpen() then return end
     local data = Members.Mine()
     local id = ns.me .. "/member"
@@ -286,7 +300,7 @@ local function Share()
                 sharePending = true
                 C_Timer.After(wait, function()
                     sharePending = false
-                    Share()
+                    Members.Share()
                 end)
             end
             return
@@ -300,7 +314,7 @@ function Members.ChooseSpec(which, key)
     local specs, spec = Profiles.OwnSpecs(), Profiles.Spec(key)
     specs[which] = spec and spec.class == ns.myClass and key or nil
     if specs.o == specs.s then specs.o = nil end
-    Share()
+    Members.Share()
     ns.Fire("changed")
 end
 
@@ -311,7 +325,7 @@ function Members.ChooseMain(text)
     local name = text ~= "" and Permissions.FindMember(text) or nil
     if text ~= "" and not name then return false end
     ns.db.mains[ns.guildKey] = name
-    Share()
+    Members.Share()
     ns.Fire("changed")
     return true
 end
@@ -321,4 +335,4 @@ events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:RegisterEvent("PLAYER_LEVEL_UP")
 events:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 events:RegisterEvent("BAG_UPDATE_DELAYED")
-events:SetScript("OnEvent", function() ns.Soon(READ_DELAY, Share) end)
+events:SetScript("OnEvent", function() ns.Soon(READ_DELAY, Members.Share) end)

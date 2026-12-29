@@ -33,6 +33,19 @@ end
 --   b bosses  { n name, t time of the kill }
 --   m members { n name, c class, k number of kills they were there for }
 --   l loot    { i item ID, n name, q quantity, w winner, b boss name }
+--   u link to the combat log on Warcraft Logs, or nil. 0.4.0 drops it when passing a record on.
+-- A record without bosses only adds a link to the same raid recorded by someone else.
+-- The part of a Warcraft Logs link that matters, or nil if it isn't one. Other sites are
+-- refused, because members will open what others post.
+function History.CleanLink(text)
+    if type(text) ~= "string" then return nil end
+    local host, report = strtrim(text):match("^https?://([%w%.%-]+)/reports/([%w:]+)")
+    if not host or #host > 40 or #report > 40 then return nil end
+    host = host:lower()
+    if host ~= "warcraftlogs.com" and host:sub(-17) ~= ".warcraftlogs.com" then return nil end
+    return "https://" .. host .. "/reports/" .. report
+end
+
 Store.DefineKind("H", false, function(data)
     local title = ns.CleanText(data.t, 60)
     local start, finish = ns.CleanInteger(data.s, 1, 2 ^ 40), ns.CleanInteger(data.f, 1, 2 ^ 40)
@@ -40,6 +53,7 @@ Store.DefineKind("H", false, function(data)
     local seen = {}
     return {
         t = title, s = start, f = finish, mp = ns.CleanInteger(data.mp, 0, 2 ^ 31 - 1) or 0,
+        u = History.CleanLink(data.u),
         b = CleanList(data.b, MAX_BOSSES, function(boss)
             local name = ns.CleanText(boss.n, 60)
             return name ~= "" and { n = name, t = ns.CleanInteger(boss.t, 0, 2 ^ 40) or start } or nil
@@ -110,17 +124,23 @@ local function IsBetter(a, b)
     return a.id < b.id
 end
 
--- Past raids, newest first. If several people recorded one, only the fullest is listed.
-function History.List()
-    local byId, all, list = {}, {}, {}
+-- Every record from someone allowed to make them, in no particular order.
+local function AllRecords()
+    local byId, all = {}, {}
     for id, record in pairs(Archive()) do byId[id] = record end
     for _, record in ipairs(Store.List("H")) do
         if not byId[record.id] and Permissions.Can(record.a, "history") then byId[record.id] = record end
     end
     for _, record in pairs(byId) do table.insert(all, record) end
+    return all
+end
+
+-- Past raids, newest first. If several people recorded one, only the fullest is listed.
+function History.List()
+    local all, list = AllRecords(), {}
     table.sort(all, IsBetter)
     for _, record in ipairs(all) do
-        local isCopy = false
+        local isCopy = #record.d.b == 0
         for _, kept in ipairs(list) do
             if IsSameRun(kept.d, record.d) then
                 isCopy = true
@@ -134,6 +154,15 @@ function History.List()
         return a.id < b.id
     end)
     return list
+end
+
+-- The newest link to the combat log of a raid and who added it, or nil.
+function History.Link(record)
+    local newest
+    for _, other in ipairs(AllRecords()) do
+        if other.d.u and (not newest or other.r > newest.r) and IsSameRun(other.d, record.d) then newest = other end
+    end
+    if newest then return newest.d.u, newest.a end
 end
 
 function History.Summary(record)
@@ -152,6 +181,67 @@ end
 function History.CanEdit(record)
     local shared = Store.Get(record.id)
     return History.IsMine(record) and shared ~= nil and not shared.x and shared.e > ns.Now()
+end
+
+-- Anyone whose rank can record raids can add a link, also to a raid someone else recorded.
+function History.CanLink(record)
+    return Permissions.Can(ns.me, "history") and record.d.f + SHARED_FOR > ns.Now()
+end
+
+-- Sets our own link for a raid, or removes it if link is nil. Returns true if it worked.
+function History.SetLink(record, link)
+    if not History.CanLink(record) then return false end
+    local target
+    for _, own in ipairs(Store.List("H")) do
+        if own.a == ns.me and IsSameRun(own.d, record.d) then
+            if not target or own.id == record.id then target = own end
+            if not link and #own.d.b == 0 then
+                Store.Delete(own.id)
+            elseif not link and own.d.u then
+                local data = {}
+                for key, value in pairs(own.d) do data[key] = value end
+                data.u = nil
+                Store.Put("H", own.id, nil, data, own.e)
+            end
+        end
+    end
+    if not link then return true end
+    local source, data = target or record, {}
+    for key, value in pairs(source.d) do data[key] = value end
+    data.u = link
+    if not target then data.b, data.l = {}, {} end
+    return Store.Put("H", target and target.id or Store.NewId(), nil, data,
+        target and target.e or record.d.f + SHARED_FOR) ~= nil
+end
+
+-- Quotes a value for a spreadsheet. Names come from other players, so nothing may start a formula.
+local function Cell(value)
+    local text = tostring(value or "")
+    if text:find("^[=+%-@]") then text = "'" .. text end
+    return text:find('[,"]') and '"' .. text:gsub('"', '""') .. '"' or text
+end
+
+-- A raid as comma-separated text for a spreadsheet.
+function History.Export(record)
+    local data, lines = record.d, {}
+    local function Add(...)
+        local cells = {}
+        for index = 1, select("#", ...) do cells[index] = Cell((select(index, ...))) end
+        table.insert(lines, table.concat(cells, ","))
+    end
+    local function Time(timestamp) return date("%Y-%m-%d %H:%M", timestamp) end
+    Add("Raid", "First kill", "Last kill", "Recorded by", "Combat log")
+    Add(data.t, Time(data.s), Time(data.f), record.a, (History.Link(record)))
+    Add()
+    Add("Boss", "Killed")
+    for _, boss in ipairs(data.b) do Add(boss.n, Time(boss.t)) end
+    Add()
+    Add("Player", "Main", "Class", "Bosses", "Bosses in total")
+    for _, member in ipairs(data.m) do Add(member.n, ns.Members.MainOf(member.n), member.c, member.k, #data.b) end
+    Add()
+    Add("Item", "Item ID", "Quantity", "Winner", "Boss")
+    for _, item in ipairs(data.l) do Add(item.n, item.i, item.q, item.w, item.b) end
+    return table.concat(lines, "\n")
 end
 
 local function SaveLoot(id, change)
@@ -272,6 +362,7 @@ local function Share(run)
         end
     end
     data.l = MergeLoot(run, old and not old.x and old.d.l or {})
+    data.u = old and old.d.u
     run.id = run.id or Store.NewId()
     local record = Store.Put("H", run.id, nil, data, run.last + SHARED_FOR)
     if record and ns.db.alerts then

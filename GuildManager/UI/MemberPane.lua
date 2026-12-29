@@ -106,7 +106,7 @@ end
 
 -- Details -----------------------------------------------------------------------------------
 
-local FIELDS = { "Level", "Primary spec", "Secondary", "Professions", "Raids", "Alts" }
+local FIELDS = { "Level", "Primary spec", "Secondary", "Professions", "Raids", "Saved to", "Alts" }
 
 local function ProfessionText(name)
     local parts = {}
@@ -160,13 +160,13 @@ local function CreateDetail(parent, pane)
     end
 
     local heading = UI.Label(detail, "Attunements and keys", "GameFontNormal")
-    heading:SetPoint("TOPLEFT", 10, -188)
+    heading:SetPoint("TOPLEFT", 10, -208)
     local note = UI.Label(detail, "For Onyxia everyone needs their own. In dungeons, one key opens the door "
         .. "for the group.", "GameFontDisableSmall")
-    note:SetPoint("TOPLEFT", 10, -206)
-    note:SetPoint("TOPRIGHT", -8, -206)
+    note:SetPoint("TOPLEFT", 10, -226)
+    note:SetPoint("TOPRIGHT", -8, -226)
     local body = CreateFrame("Frame", nil, detail, "InsetFrameTemplate")
-    body:SetPoint("TOPLEFT", 6, -234)
+    body:SetPoint("TOPLEFT", 6, -254)
     body:SetPoint("BOTTOMRIGHT", -6, 4)
     detail.attunements = ns.CreateAttunementList(body)
     detail.attunements:SetPoint("TOPLEFT", 4, -4)
@@ -183,7 +183,7 @@ local function CreateDetail(parent, pane)
         local texts = {
             ("%d%s"):format(data.l, data.i > 0 and (", item level %d"):format(data.i) or ""),
             SpecName(data.s), data.o and SpecName(data.o) or "|cff888888None|r",
-            ProfessionText(name), RaidText(name), alts,
+            ProfessionText(name), RaidText(name), ns.Lockouts.Describe(name), alts,
         }
         for index, value in ipairs(self.values) do value:SetText(texts[index]) end
         self.attunements:ShowMember(data)

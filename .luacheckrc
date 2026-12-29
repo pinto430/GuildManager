@@ -19,7 +19,7 @@ globals = {
 -- Forever; an "undefined variable" warning otherwise means a likely typo.
 read_globals = {
     -- Namespaces and tables
-    "C_ChatInfo", "C_Container", "C_DateAndTime", "C_EncodingUtil", "C_GuildInfo", "C_Item", "C_LootHistory", "C_PartyInfo", "C_QuestLog",
+    "C_CVar", "C_ChatInfo", "C_Container", "C_DateAndTime", "C_EncodingUtil", "C_GuildInfo", "C_Item", "C_LootHistory", "C_PartyInfo", "C_QuestLog",
     "C_Spell", "C_SpellBook", "C_Timer", "C_TradeSkillUI",
     "ChatFrameUtil", "Enum", "GameTooltip", "ITEM_QUALITY_COLORS", "Item",
     "MinimalSliderWithSteppersMixin", "Minimap", "RAID_CLASS_COLORS", "ScrollBoxConstants",
@@ -29,8 +29,8 @@ read_globals = {
     "ButtonFrameTemplate_HidePortrait", "ClearCursor", "CreateDataProvider", "CreateFrame",
     "CreateScrollBoxListLinearView", "GameTooltip_Hide", "GetCursorInfo", "GetCursorPosition",
     "GetAverageItemLevel", "GetGuildInfo", "GetGuildRosterInfo", "GetInstanceInfo", "GetNumGuildMembers", "GuildControlGetNumRanks",
-    "GuildControlGetRankName", "GetNormalizedRealmName", "GetNumGroupMembers", "GetNumSpecGroups", "GetProfessionInfo", "GetProfessions", "GetRealmName",
-    "GetServerTime", "GetTime", "InCombatLockdown", "IsInGroup", "IsInGuild", "IsInRaid",
+    "GuildControlGetRankName", "GetNormalizedRealmName", "GetNumGroupMembers", "GetNumSavedInstances", "GetSavedInstanceInfo", "RequestRaidInfo", "GetNumSpecGroups", "GetProfessionInfo", "GetProfessions", "GetRealmName",
+    "GetServerTime", "GetTime", "InCombatLockdown", "LoggingCombat", "IsInGroup", "IsInGuild", "IsInRaid",
     "IsModifiedClick", "PanelTemplates_SetNumTabs", "PanelTemplates_SetTab",
     "PanelTemplates_TabResize", "StaticPopup_ShowCustomGenericConfirmation",
     "StaticPopup_ShowCustomGenericInputBox", "UnitClass",

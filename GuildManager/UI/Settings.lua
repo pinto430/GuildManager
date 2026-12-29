@@ -27,6 +27,13 @@ function ns.RegisterSettings()
         "Click the button to open the guild window.", true, ns.UpdateMinimapButton)
     AddCheckbox("alerts", "Chat messages",
         "Tells you about new raids, sales and requests, and answers to your own.", true)
+    AddCheckbox("recordCombatLog", "Record combat logs in raids",
+        "Turns on the game's combat log when you enter a raid, and off 5 minutes after you leave. The files get "
+        .. "large. Raid leaders see who records. Upload the log to Warcraft Logs, then add the link under "
+        .. "Raids > History.", false, function()
+            ns.CombatLog.Check()
+            ns.Members.Share()
+        end)
     AddSlider("syncMinutes", "Check for updates every",
         "Changes are always shared at once. This is how often to double-check that nothing was missed.",
         5, 2, 30, 1, " min")

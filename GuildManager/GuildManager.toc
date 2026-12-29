@@ -17,9 +17,11 @@ Raids.lua
 Dates.lua
 RaidProfiles.lua
 History.lua
+CombatLog.lua
 Market.lua
 Professions.lua
 Members.lua
+Lockouts.lua
 Quests.lua
 Alerts.lua
 UI\Widgets.lua

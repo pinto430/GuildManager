@@ -23,6 +23,18 @@ The defaults are in [Profiles.lua](../GuildManager/Profiles.lua). Checked Decemb
 - **Repair bots** are our suggestion too.
 - **The Drakefire Amulet** is required to enter Onyxia's Lair.
 
+## Lockouts
+
+- **Weekly, together.** [Blizzard](https://news.blizzard.com/en-us/article/24320506/world-of-warcraft-forever-raids-go-live-december-9):
+  all raids in a region reset at the same time each week. Americas Tuesday 7:00 PST, Europe Wednesday 5:00 CET, Korea
+  Thursday 8:00 KST, Taiwan Thursday 7:00 CST. The addon asks the game for the time instead (GetSecondsUntilWeeklyReset).
+- **One lock per raid.** The game's MapDifficulty table (1.60.1.71619) gives each of the three raids a weekly
+  interval and a lock of its own, so one raid doesn't lock another.
+- **Not official:** players report that the first boss kill saves a character to that group's run, as in
+  Classic. That is why the addon warns instead of refusing, and accepts a lock with the same ID as the leader's.
+- **Known bug:** according to fan sites, the Group Finder may still show last week's lock. The addon reads the
+  list behind the Raid Info window, and ignores locks that have ended.
+
 ## Class lists
 
 Each of the 28 specs has a flask, elixirs, food, a weapon oil or stone, and potions.

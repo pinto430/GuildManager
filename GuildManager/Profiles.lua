@@ -19,22 +19,23 @@ local NATURE = { 13458, "Greater Nature Protection Potion" }
 local SHADOW = { 13459, "Greater Shadow Protection Potion" }
 local ARCANE = { 13461, "Greater Arcane Protection Potion" }
 
+-- map: the game's map number, for lockouts.
 -- hours: rough length, used for quantities. hyjal: the "Natural" flasks work fully there.
 -- items: what each player brings, as { itemID, name, quantity }.
 -- shared: what the raid needs in total, no matter who brings it.
 Profiles.RAIDS = {
     {
-        key = "barrow", name = "Barrow Deeps", size = 10, T = 2, H = 3, D = 5, hours = 2, hyjal = true,
+        key = "barrow", map = 3052, name = "Barrow Deeps", size = 10, T = 2, H = 3, D = 5, hours = 2, hyjal = true,
         items = { { FROST[1], FROST[2], 2 }, { NATURE[1], NATURE[2], 2 }, { ARCANE[1], ARCANE[2], 2 } },
         shared = { { REPAIR_BOT, "Field Repair Bot 74A", 1 } },
     },
     {
-        key = "hyjal", name = "Hyjal Summit", size = 20, T = 2, H = 5, D = 13, hours = 3, hyjal = true,
+        key = "hyjal", map = 2981, name = "Hyjal Summit", size = 20, T = 2, H = 5, D = 13, hours = 3, hyjal = true,
         items = { { NATURE[1], NATURE[2], 4 }, { SHADOW[1], SHADOW[2], 2 } },
         shared = { { REPAIR_BOT, "Field Repair Bot 74A", 2 } },
     },
     {
-        key = "onyxia", name = "Onyxia's Lair", size = 40, T = 3, H = 10, D = 27, hours = 1, hyjal = false,
+        key = "onyxia", map = 249, name = "Onyxia's Lair", size = 40, T = 3, H = 10, D = 27, hours = 1, hyjal = false,
         items = { { AMULET, "Drakefire Amulet", 1 }, { FIRE[1], FIRE[2], 2 } },
         shared = { { REPAIR_BOT, "Field Repair Bot 74A", 1 } },
     },

@@ -12,7 +12,13 @@ with `## Version` in [GuildManager.toc](GuildManager/GuildManager.toc).
 - Alts: choose your main in Setup, once per WoW account. Members then shows one row per player that
   opens to their alts, whispers go to the character they are on, and a raid marks players signed up on
   more than one character. Optional, and it never changes what someone may do.
-- Works together with 0.4.0. Links to a main can stay missing for some until everyone updates.
+- Raid lockouts: signing up warns you if that character is saved to the raid, or signed up for another
+  leader's raid of the same kind that week. The leader sees a ! on those sign-ups, and Members shows who is
+  saved to what. The calendar marks when raids reset.
+- Combat logs: a setting records the game's combat log in raids, and a raid shows who records. Ranks that
+  can record raids add the Warcraft Logs link to a past raid, for everyone to copy.
+- Export, on a past raid: bosses, attendance and loot as a table to paste into a spreadsheet.
+- Works together with 0.4.0. Lockouts and links to a main or a log can stay missing for some until everyone updates.
 
 ## 0.4.0
 

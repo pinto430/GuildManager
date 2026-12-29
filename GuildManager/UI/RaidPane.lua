@@ -2,6 +2,7 @@
 local _, ns = ...
 
 local UI, Raids, Profiles, Permissions, Members = ns.UI, ns.Raids, ns.Profiles, ns.Permissions, ns.Members
+local Lockouts = ns.Lockouts
 
 local LIST_WIDTH = 270
 local ROSTER, ITEMS = 1, 2
@@ -85,6 +86,8 @@ local function CreateRosterRow(pane)
             for _, item in ipairs(signup.b or {}) do
                 GameTooltip:AddLine(("Brings %s x%d"):format(UI.ItemName(item), item.q), 1, 1, 1)
             end
+            if Members.RecordsLog(entry.name) then GameTooltip:AddLine("Records the combat log", 1, 1, 1) end
+            if entry.problem then GameTooltip:AddLine(entry.problem, 1, 0.5, 0.25, true) end
             if entry.others then
                 GameTooltip:AddLine("Same player, also signed up: " .. table.concat(entry.others, ", "),
                     1, 0.5, 0.25, true)
@@ -137,7 +140,7 @@ local function UpdateRosterRow(pane)
         local _, other = Members.SpecsFor(entry.name, signup.ro)
         row.other:SetShown(other ~= nil)
         if other then row.other:SetAtlas(Raids.Role(other.role).atlas) end
-        row.name:SetText((entry.others and "|cffff8040!|r " or "") .. UI.PlayerName(entry.name, signup.c))
+        row.name:SetText((entry.needsLook and "|cffff8040!|r " or "") .. UI.PlayerName(entry.name, signup.c))
         row.status:SetText(DescribeStatus(entry))
         row.note:SetText(signup.n)
         local canPick = Raids.IsMine(pane.raid) and (entry.place == "going" or entry.place == "standby")
@@ -286,6 +289,17 @@ local function UpdateNeedRow(pane)
     end
 end
 
+-- Who of those coming records the combat log. Only known beforehand: inside a raid the game
+-- blocks addon messages.
+local function LogText(roster)
+    local names = {}
+    for _, entry in ipairs(roster) do
+        if entry.place == "going" and Members.RecordsLog(entry.name) then table.insert(names, entry.name) end
+    end
+    if not names[1] then return "Nobody records the log" end
+    return "Log: " .. names[1] .. (names[2] and (" +%d"):format(#names - 1) or "")
+end
+
 -- Specs grouped by class, with the player's own class first.
 local function SpecOptions()
     local options = {}
@@ -348,8 +362,12 @@ local function CreateSignupBar(detail, pane)
     local function Answer(status)
         return function()
             bar.note:ClearFocus()
-            local brings = not Raids.CanCommit(pane.raid) and pane.draft or nil
-            Raids.SignUp(pane.raid, bar.role.value, status, bar.note:GetText(), brings)
+            local raid, role, note = pane.raid, bar.role.value, bar.note:GetText()
+            local brings = not Raids.CanCommit(raid) and pane.draft or nil
+            local function Send() Raids.SignUp(raid, role, status, note, brings) end
+            local problem = status ~= "n" and Lockouts.Problem(ns.me, raid)
+            if not problem then return Send() end
+            UI.Confirm(problem .. " You can only join if it continues the same run. Answer anyway?", "Answer", Send)
         end
     end
     bar.yes = UI.Button(bar, "Sign up", 80, Answer("y"))
@@ -390,6 +408,8 @@ local function CreateDetail(parent, pane)
     detail.leader:SetWordWrap(false)
     detail.slots = UI.Label(detail, "", "GameFontHighlight")
     detail.slots:SetPoint("TOPLEFT", 10, -52)
+    detail.log = UI.Label(detail, "", "GameFontDisableSmall")
+    detail.log:SetPoint("TOPRIGHT", -10, -54)
     detail.notes = UI.Label(detail, "", "GameFontHighlightSmall")
     detail.notes:SetPoint("TOPLEFT", 10, -72)
     detail.notes:SetPoint("TOPRIGHT", -10, -72)
@@ -482,25 +502,34 @@ local function CreateDetail(parent, pane)
                     or "Sign up to join the standby line.")
             end
         end
-        local others, doubled = Raids.OthersComing(pane.roster, ns.me), 0
+        local others, marked = Raids.OthersComing(pane.roster, ns.me), 0
         for _, answer in ipairs(pane.roster) do
-            if answer.others then doubled = doubled + 1 end
+            if answer.needsLook then marked = marked + 1 end
         end
-        if others[1] then
+        local problem = not (entry and entry.place == "no") and Lockouts.Problem(ns.me, raid)
+        if problem then
+            text = "|cffff8040" .. problem .. "|r" -- there's no room for both
+        elseif others[1] then
             text = ("%s |cffff8040Also signed up: %s.|r"):format(text, table.concat(others, ", "))
-        elseif doubled > 0 and Raids.IsMine(raid) then
-            text = ("%s |cffff8040! marks %d characters of players signed up more than once.|r"):format(text, doubled)
+        elseif marked > 0 and Raids.IsMine(raid) then
+            text = ("%s |cffff8040! marks %d to check: point at the name.|r"):format(text, marked)
         end
         self.place:SetText(strtrim(text))
     end
 
     function detail:Refresh(raid)
         pane.roster = Raids.Roster(raid)
+        for _, entry in ipairs(pane.roster) do
+            entry.problem = entry.place ~= "no" and Lockouts.Problem(entry.name, raid) or nil
+            -- A leader who is saved goes back into their own run.
+            entry.needsLook = entry.others ~= nil or entry.problem ~= nil and entry.name ~= raid.a
+        end
         local mine = Raids.IsMine(raid)
         self.title:SetText(raid.d.t)
         self.time:SetText(ns.FormatRaidTime(raid.d.s))
         self.leader:SetText("Led by " .. raid.a)
         self.notes:SetText(raid.d.n)
+        self.log:SetText(LogText(pane.roster))
         local slots, parts = Raids.Slots(raid), {}
         for _, role in ipairs(Raids.ROLES) do
             local slot = slots[role.key]

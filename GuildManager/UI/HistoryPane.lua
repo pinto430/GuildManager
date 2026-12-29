@@ -29,7 +29,7 @@ local function UpdateRecordRow(pane)
         row.selected:SetShown(record.id == pane.selectedID)
         row.title:SetText(record.d.t)
         row.time:SetText(ns.FormatDate(record.d.s))
-        row.summary:SetText(History.Summary(record))
+        row.summary:SetText(History.Summary(record) .. (History.Link(record) and ", log" or ""))
     end
 end
 
@@ -77,6 +77,24 @@ local function UpdateTextRow(row, item)
     row.right:SetText(item.right)
 end
 
+local function AskForLink(record)
+    local hasOwn = select(2, History.Link(record)) == ns.me
+    UI.AskText("Paste the Warcraft Logs link of this raid" .. (hasOwn and ', or type "none" to remove yours.' or "."),
+        200, function(text)
+            if hasOwn and strtrim(text):lower() == "none" then
+                History.SetLink(record, nil)
+                return
+            end
+            local link = History.CleanLink(text)
+            if not link then
+                ns.Print("That isn't a Warcraft Logs report. The link looks like "
+                    .. "https://www.warcraftlogs.com/reports/...")
+            elseif not History.SetLink(record, link) then
+                ns.Print("The link couldn't be added.")
+            end
+        end)
+end
+
 local function CreateLootBar(detail, pane)
     local bar = CreateFrame("Frame", nil, detail)
     bar:SetHeight(28)
@@ -115,6 +133,16 @@ local function CreateDetail(parent, pane)
         end)
     end)
     detail.remove:SetPoint("TOPRIGHT", -8, -8)
+    detail.export = UI.Button(detail, "Export", 104, function()
+        UI.ShowCopy("Export: " .. pane.record.d.t, History.Export(pane.record))
+    end)
+    detail.export:SetPoint("TOPRIGHT", -8, -34)
+    detail.addLink = UI.Button(detail, "", 116, function() AskForLink(pane.record) end)
+    detail.addLink:SetPoint("TOPRIGHT", -8, -74)
+    detail.copyLink = UI.Button(detail, "Copy log link", 104, function()
+        local link, author = History.Link(pane.record)
+        UI.ShowCopy("Combat log, added by " .. author, link)
+    end)
 
     local body = CreateFrame("Frame", nil, detail, "InsetFrameTemplate")
     body:SetPoint("TOPLEFT", 6, -100)
@@ -153,6 +181,11 @@ local function CreateDetail(parent, pane)
         self.time:SetText(("%s to %s"):format(ns.FormatDate(data.s), date("%H:%M", data.f)))
         self.author:SetText(("%s. Recorded by %s."):format(History.Summary(record), record.a))
         self.remove:SetShown(History.IsMine(record))
+        local hasLink, canLink = History.Link(record) ~= nil, History.CanLink(record)
+        self.addLink:SetShown(canLink)
+        self.addLink:SetText(hasLink and "Change log link" or "Add log link")
+        self.copyLink:SetShown(hasLink)
+        self.copyLink:SetPoint("TOPRIGHT", canLink and -128 or -8, -74)
 
         local loot, members, bosses = {}, {}, {}
         for index, item in ipairs(data.l) do

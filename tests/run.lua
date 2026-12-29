@@ -723,6 +723,166 @@ Test("history outlives the shared copy and its author's rank", function()
     Equal(#other.ns.History.List(), 1, "own copy")
 end)
 
+Test("the combat log is recorded in raids and then stopped", function()
+    local world = wow.NewWorld()
+    local a, b = world.Join("Anna Stone"), world.Join("Bert Hill")
+    world.Run(20)
+    local function Said(client, text)
+        for _, line in ipairs(client.prints) do
+            if line:find(text, 1, true) then return true end
+        end
+        return false
+    end
+    a.ns.db.recordCombatLog = true
+    EnterRaid(world, { a, b }, a)
+    Equal(a.logging, true, "on in the raid")
+    Equal(b.logging, nil, "off unless chosen")
+    assert(Said(a, "Advanced Combat Logging"), "warned")
+    LeaveRaid(a) -- released after a wipe
+    world.Run(120)
+    EnterRaid(world, { a }, a)
+    LeaveRaid(a)
+    world.Run(240)
+    Equal(a.logging, true, "still on for a while")
+    a.logCalls = 0
+    world.Run(70)
+    Equal(a.logging, true, "refused by the game")
+    a.logCalls = nil
+    world.Run(20)
+    Equal(a.logging, false, "tried again")
+    assert(Said(a, "Stopped recording"), "told what to do")
+
+    a.logging = true -- started by the player
+    EnterRaid(world, { a }, a)
+    LeaveRaid(a)
+    world.Run(400)
+    Equal(a.logging, true, "left alone")
+    a.logging, a.logCalls = false, 0
+    EnterRaid(world, { a }, a)
+    a.logCalls = nil
+    world.Run(12)
+    Equal(a.logging, true, "starting is tried again too")
+    a.ns.db.recordCombatLog = false
+    a.ns.CombatLog.Check()
+    Equal(a.logging, false, "setting turned off")
+end)
+
+Test("combat log links are shared, by those who may record raids", function()
+    local world = wow.NewWorld()
+    local lead, officer = world.Join("Anna Stone"), world.Join("Bert Hill")
+    local member = world.Join("Cora Lake", { rank = 3 })
+    world.Run(20)
+    local Clean = lead.ns.History.CleanLink
+    Equal(Clean(" https://www.warcraftlogs.com/reports/aB3x?fight=2 "), "https://www.warcraftlogs.com/reports/aB3x", "tidied")
+    Equal(Clean("http://forever.WarcraftLogs.com/reports/a:B3#x"), "https://forever.warcraftlogs.com/reports/a:B3", "other hosts")
+    for _, bad in ipairs({ "nonsense", "https://evilwarcraftlogs.com/reports/a", "https://warcraftlogs.com.evil.com/reports/a",
+        "https://evil.com/warcraftlogs.com/reports/a", "https://www.warcraftlogs.com/" }) do
+        Equal(Clean(bad), nil, bad)
+    end
+
+    EnterRaid(world, { lead, officer, member }, lead)
+    Kill(world, { lead }, 1)
+    Drop(lead, 1, 1, EPIC, "Cora")
+    for _, client in ipairs({ lead, officer, member }) do LeaveRaid(client) end
+    world.Run(30)
+    local function Record(client) return client.ns.History.List()[1] end
+    local one, two = "https://www.warcraftlogs.com/reports/one", "https://www.warcraftlogs.com/reports/two"
+    Equal(member.ns.History.SetLink(Record(member), one), false, "rank without permission")
+    Equal(officer.ns.History.SetLink(Record(officer), one), true, "a raid someone else recorded")
+    world.Run(3)
+    Equal(#member.ns.History.List(), 1, "not a raid of its own")
+    Equal(Record(member).a, "Anna Stone", "the full record is shown")
+    Equal(table.concat({ member.ns.History.Link(Record(member)) }, " "), one .. " Bert Hill", "link and who added it")
+    lead.ns.History.SetLink(Record(lead), two)
+    world.Run(3)
+    Equal(member.ns.History.Link(Record(member)), two, "the newest counts")
+    Equal(#Record(member).d.l, 1, "loot kept")
+
+    EnterRaid(world, { lead }, lead)
+    Kill(world, { lead }, 2)
+    LeaveRaid(lead)
+    world.Run(30)
+    Equal(#Record(member).d.b, 2, "went back in")
+    Equal(Record(member).d.u, two, "the link stays")
+
+    lead.ns.History.SetLink(Record(lead), nil)
+    world.Run(3)
+    Equal(member.ns.History.Link(Record(member)), one, "Bert's link is back")
+    officer.ns.History.SetLink(Record(officer), nil)
+    world.Run(3)
+    Equal(member.ns.History.Link(Record(member)), nil, "removed")
+    officer.ns.History.SetLink(Record(officer), one)
+    world.Run(3)
+    lead.ns.History.Remove(Record(lead))
+    world.Run(3)
+    Equal(#member.ns.History.List(), 0, "a link alone isn't a raid")
+    AssertInSync(world)
+end)
+
+Test("a raid exports as a table", function()
+    local world = wow.NewWorld()
+    local a = world.Join("Anna Stone")
+    world.Run(20)
+    EnterRaid(world, { a }, a)
+    Kill(world, { a }, 1)
+    Drop(a, 1, 1, EPIC, "Anna")
+    LeaveRaid(a)
+    world.Run(30)
+    local History = a.ns.History
+    History.AddLoot(History.List()[1].id, { n = '=Sum, "odd"' }, "Anna Stone")
+    local text = History.Export(History.List()[1])
+    for _, line in ipairs({ "Barrow Deeps,", "Boss 1,20", "Anna Stone,Anna Stone,WARRIOR,1,1", "Item 19001,19001,1,Anna Stone,Boss 1",
+        [["'=Sum, ""odd""",,1,Anna Stone,]] }) do
+        assert(text:find("\n" .. line, 1, true), "missing: " .. line .. " in:\n" .. text)
+    end
+end)
+
+Test("lockouts are shared and checked against raids", function()
+    local world = wow.NewWorld()
+    local lead, b, c = world.Join("Anna Stone"), world.Join("Bert Hill"), world.Join("Cora Lake")
+    world.Run(20)
+    local WEEK, HYJAL = 7 * DAY, 2981
+    local function Plan(client, start, key)
+        return client.ns.Raids.Save(nil, { t = "Raid", s = start, pf = key, T = 0, H = 0, D = 9, n = "", c = {} })
+    end
+    local soon, later = Plan(lead, wow.RESET - DAY, "hyjal"), Plan(lead, wow.RESET + DAY, "hyjal")
+    local other = Plan(lead, wow.RESET - DAY, "onyxia")
+    b.saved = { { map = HYJAL, id = 7, ends = wow.RESET, killed = 8 }, { map = 249, id = 8, ends = world.now - 5, killed = 1 },
+        { map = 409, id = 9, ends = wow.RESET, killed = 1 } }
+    b.Fire("PLAYER_ENTERING_WORLD")
+    world.Run(20)
+    local Lockouts = lead.ns.Lockouts
+    Equal(Lockouts.Describe("Bert Hill"), "Hyjal Summit (8 bosses)", "only current locks of known raids")
+    assert(Lockouts.Problem("Bert Hill", soon):find("^Saved to Hyjal Summit until"), "saved")
+    Equal(Lockouts.Problem("Bert Hill", later), nil, "after the reset")
+    Equal(Lockouts.Problem("Bert Hill", other), nil, "each raid has its own")
+    Equal(Lockouts.Problem("Cora Lake", soon), nil, "not saved")
+    local before = lead.ns.Store.Get("Bert Hill/member").r
+    b.Fire("PLAYER_ENTERING_WORLD")
+    world.Run(20)
+    Equal(lead.ns.Store.Get("Bert Hill/member").r, before, "nothing new, nothing sent")
+    lead.saved = { { map = HYJAL, id = 7, ends = wow.RESET, killed = 8 } }
+    lead.Fire("PLAYER_ENTERING_WORLD")
+    world.Run(20)
+    Equal(Lockouts.Problem("Bert Hill", soon), nil, "saved to the leader's run")
+    assert(Lockouts.Problem("Anna Stone", soon):find("continue that run"), "the leader is told")
+
+    -- Two raids of a kind in one week
+    c.ns.Raids.SignUp(soon, "D", "y", "")
+    local rival, second = Plan(b, wow.RESET - DAY / 2, "hyjal"), Plan(lead, wow.RESET - DAY / 2, "hyjal")
+    world.Run(3)
+    assert(Lockouts.Problem("Cora Lake", rival):find("^Also signed up for Raid"), "same week, other leader")
+    Equal(Lockouts.Problem("Cora Lake", second), nil, "second evening of the same leader")
+    Equal(Lockouts.Problem("Cora Lake", Plan(b, wow.RESET + 1, "hyjal")), nil, "next week")
+    Equal(Lockouts.Problem("Cora Lake", Plan(b, wow.RESET - DAY, nil)), nil, "unknown raid")
+
+    Equal(Lockouts.ResetOn(wow.RESET - 3 * WEEK), wow.RESET - 3 * WEEK, "every week")
+    Equal(Lockouts.ResetOn(wow.RESET + 2 * DAY), nil, "not on other days")
+    world.now = wow.RESET + 1
+    world.Run(1)
+    assert(Lockouts.Describe("Bert Hill"):find("Nothing this week"), "over")
+end)
+
 -- Market -----------------------------------------------------------------------
 
 Test("claims reserve items in order, and the owner settles them", function()
@@ -1443,6 +1603,77 @@ Test("a dual spec shows in raids", function()
     Equal(table.concat(switchable, ","), "Bert Hill", "who can switch roles")
 end)
 
+Test("logs and exports work from the window", function()
+    local world = wow.NewWorld()
+    local a, b = world.Join("Anna Stone"), world.Join("Bert Hill", { rank = 3 })
+    world.Run(20)
+    a.ns.db.recordCombatLog = true
+    a.ns.Members.Share()
+    local raid = PlanRaid(b.ns.Permissions.Can("Bert Hill", "raid") and b or a, "Molten Core")
+    world.Run(3)
+    b.env.SlashCmdList.GUILDMANAGER("")
+    Click(b, "Close setup")
+    world.Run(1)
+    assert(Shows(b, "Nobody records the log"), "nobody is coming yet")
+    a.ns.Raids.SignUp(raid, "D", "y", "")
+    world.Run(3)
+    assert(Shows(b, "Log: Anna Stone"), "known before the raid")
+
+    EnterRaid(world, { a, b }, a)
+    Kill(world, { a }, 1)
+    LeaveRaid(a)
+    LeaveRaid(b)
+    world.Run(30)
+    a.env.SlashCmdList.GUILDMANAGER("")
+    Click(a, "Close setup")
+    world.Run(1)
+    for _, client in ipairs({ a, b }) do Click(client, "History") end
+    world.Run(1)
+    assert(not Shows(b, "Add log link") and not Shows(b, "Copy log link"), "rank without permission")
+    a.typed = "https://example.com/reports/abc"
+    Click(a, "Add log link")
+    assert(not Shows(a, "Copy log link"), "another site")
+    a.typed = "https://www.warcraftlogs.com/reports/abc"
+    Click(a, "Add log link")
+    world.Run(3)
+    Click(b, "Copy log link")
+    assert(Shows(b, "https://www.warcraftlogs.com/reports/abc"), "link to copy")
+    Click(b, "Export")
+    assert(Shows(b, "Player,Main,Class"), "table to copy")
+    a.typed = "none"
+    Click(a, "Change log link")
+    world.Run(3)
+    assert(Shows(a, "Add log link") and not Shows(b, "Copy log link"), "removed")
+end)
+
+Test("the window warns about lockouts and shows the reset", function()
+    local world = wow.NewWorld()
+    local lead, b = world.Join("Anna Stone"), world.Join("Bert Hill")
+    world.Run(20)
+    b.saved = { { map = 2981, id = 7, ends = wow.RESET, killed = 8 } }
+    b.Fire("PLAYER_ENTERING_WORLD")
+    local raid = lead.ns.Raids.Save(nil, { t = "Hyjal", s = wow.RESET - DAY, pf = "hyjal", T = 0, H = 0, D = 9, n = "", c = {} })
+    world.Run(20)
+    for _, client in ipairs({ lead, b }) do
+        client.env.SlashCmdList.GUILDMANAGER("")
+        Click(client, "Close setup")
+    end
+    world.Run(1)
+    assert(Shows(b, "Saved to Hyjal Summit until"), "told before signing up")
+    local confirm, question = b.env.StaticPopup_ShowCustomGenericConfirmation, nil
+    b.api.StaticPopup_ShowCustomGenericConfirmation = function(data) question = data end
+    Click(b, "Sign up")
+    assert(question.text_arg1:find("Answer anyway?", 1, true), "asked")
+    Equal(b.ns.Raids.MySignup(raid), nil, "not signed up yet")
+    b.api.StaticPopup_ShowCustomGenericConfirmation = confirm
+    question.callback()
+    world.Run(3)
+    assert(Shows(lead, "! marks 1 to check") and Shows(lead, "|cffff8040!|r Bert Hill"), "the leader sees it")
+    Click(b, "Calendar")
+    if not Shows(b, "Reset ") then Click(b, "Next >") end
+    assert(Shows(b, "Reset " .. os.date("%H:%M", wow.RESET)), "reset in the calendar")
+end)
+
 Test("alts are shown with their main", function()
     local world = wow.NewWorld()
     local bert, anna = world.Join("Bert Hill"), world.Join("Anna Stone")
@@ -1508,7 +1739,7 @@ Test("alts are shown with their main", function()
         Equal(entry.others[1], entry.name == "Anna Stone" and "Cora Lake" or "Anna Stone", "the other character")
     end
     Click(bert, "Raids")
-    assert(Shows(bert, "! marks 2 characters"), "the leader is told")
+    assert(Shows(bert, "! marks 2"), "the leader is told")
     anna.ns.Raids.SignUp(raid, "H", "n", "")
     world.Run(3)
     Equal(bert.ns.Raids.Roster(raid)[1].others, nil, "only one is coming")

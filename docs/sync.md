@@ -74,6 +74,8 @@ master loot may be missing, and can be added by hand.
 
 - **One record per raid.** The leader shares 10 seconds after leaving, others after 1 to 2
   minutes, and only if they saw more. If two records of a raid exist, only the fuller one is listed.
+- **Log links.** Only a record's author can change it. So a link from someone else is a record of
+  their own, with the same members but no bosses. It is matched to the raid and never listed.
 - **A lasting copy.** Shared records expire after 90 days. Each member also keeps a copy of
   every record they accepted, which stays even if its author loses their rank.
 

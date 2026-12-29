@@ -139,6 +139,8 @@ METHODS.__index = function(_, key)
     end
 end
 
+wow.RESET = 1800000000 + 4 * 86400 -- one of the weekly resets
+
 function wow.NewWorld()
     local world = { now = 1800000000, clients = {}, mail = {}, sent = 0, lossRate = 0, lost = 0, byType = {}, members = {} }
 
@@ -173,7 +175,7 @@ function wow.NewWorld()
             name = name, locked = options.locked or false, online = true, events = {}, timers = {},
             frames = {}, prints = {}, tokens = 10, throttled = 0, missingGlobals = {}, writes = {},
             invited = {}, whispers = {}, itemCounts = {},
-            level = 60, itemLevel = 55.7, keyring = {}, knownSpells = {}, binds = {}, quests = {},
+            level = 60, itemLevel = 55.7, keyring = {}, knownSpells = {}, binds = {}, quests = {}, saved = {},
             professions = {}, drops = {}, quality = {},
         }
         function client.InRaid(unit)
@@ -204,7 +206,15 @@ function wow.NewWorld()
                 local now = math.floor(world.now)
                 local ahead = now - LocalTime(os.date("!*t", now))
                 return now + ahead + (world.serverShift or 0)
-            end },
+            end, GetSecondsUntilWeeklyReset = function() return (wow.RESET - math.floor(world.now)) % (7 * 86400) end },
+            -- client.saved = { { map, id, ends, killed } }, including those that ended.
+            RequestRaidInfo = function() client.Fire("UPDATE_INSTANCE_INFO") end,
+            GetNumSavedInstances = function() return #client.saved end,
+            GetSavedInstanceInfo = function(index)
+                local lock = client.saved[index]
+                local left = math.max(0, lock.ends - math.floor(world.now))
+                return "Raid", lock.id, left, 9, left > 0, false, 0, true, 20, "", 10, lock.killed, false, lock.map
+            end,
             GetTime = function() return world.now - 1700000000 end,
             print = function(text) table.insert(client.prints, text) end,
             strtrim = function(text) return (text:gsub("^%s+", ""):gsub("%s+$", "")) end,
@@ -230,6 +240,16 @@ function wow.NewWorld()
                 local entry = client.professions[index]
                 return entry.name, 1, entry.rank, 300, 1, 0, entry.line
             end,
+            -- client.logging: whether the combat log is on. client.logCalls: how many calls are left.
+            LoggingCombat = function(state)
+                if client.logCalls then
+                    if client.logCalls == 0 then return nil end
+                    client.logCalls = client.logCalls - 1
+                end
+                if state ~= nil then client.logging = state end
+                return client.logging or false
+            end,
+            C_CVar = { GetCVarBool = function() return client.advancedLog or false end },
             C_TradeSkillUI = {
                 OpenTradeSkill = function(line)
                     for index, entry in ipairs(client.professions) do
