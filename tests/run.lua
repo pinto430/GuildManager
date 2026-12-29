@@ -844,6 +844,30 @@ Test("professions and recipes reach the guild", function()
     AssertInSync(world)
 end)
 
+Test("specializations are shared, named and searchable", function()
+    local world = wow.NewWorld()
+    local a, b = world.Join("Anna Stone"), world.Join("Bert Hill")
+    world.Run(20)
+    Learn(a, { { line = 164, name = "Blacksmithing", rank = 300, recipes = {} },
+        { line = 165, name = "Leatherworking", rank = 225, recipes = {} } })
+    world.Run(12)
+    local Professions = b.ns.Professions
+    local function Special(index) return Professions.Specialization(Professions.List()[1].d.p[index]) end
+    Equal(Special(1), nil, "none yet")
+    a.knownSpells = { [9787] = true, [10660] = true, [20222] = true } -- an engineer's is out of place
+    a.Fire("SPELLS_CHANGED")
+    world.Run(12)
+    Equal(Special(1) .. "/" .. Special(2), "Weaponsmith/Tribal", "shared at once")
+    a.knownSpells[17040] = true
+    a.Fire("SPELLS_CHANGED")
+    world.Run(12)
+    Equal(Special(1), "Master Hammersmith", "replaces Weaponsmith")
+    Equal(#Professions.Groups("hammer"), 1, "found by specialization")
+    world.spells[10660] = "Stammeslederverarbeitung"
+    Equal(Special(2), "Stammeslederverarbeitung", "the game's own name")
+    AssertInSync(world)
+end)
+
 Test("skill gains are shared now and then, not at every point", function()
     local world = wow.NewWorld()
     local a, b = world.Join("Anna Stone"), world.Join("Bert Hill")
@@ -1260,6 +1284,7 @@ Test("the window works from creating a raid to replying to a request", function(
     world.Run(3)
     assert(Shows(b, "No past raids yet."), "record deleted")
     -- Guild
+    Click(b, "Members")
     Click(b, "Professions")
     world.spells = { [17627] = "Flask of Distilled Wisdom", [17628] = "Flask of Supreme Power",
         [20015] = "Enchant Cloak" }
@@ -1275,7 +1300,7 @@ Test("the window works from creating a raid to replying to a request", function(
     assert(Shows(b, "-  Alchemy") and Shows(b, "2 members"), "headings")
     Click(b, "Setup")
     assert(Shows(b, "step 1 of 3"), "setup again")
-    Click(b, "Professions") -- a tab closes it
+    Click(b, "Members") -- a tab closes it, back to the same view
     assert(Shows(b, "share your recipes for: Enchanting"), "own reminder")
     OpenWindow(world, a, 1)
     OpenWindow(world, b, 1)
@@ -1320,7 +1345,7 @@ Test("the window works from creating a raid to replying to a request", function(
     -- Members
     for _, client in ipairs({ a, b }) do client.Fire("PLAYER_ENTERING_WORLD") end
     world.Run(12)
-    Click(b, "Members")
+    Click(b, "Characters")
     assert(Shows(b, "Showing 2. 2 of 2 guild members"), "count")
     assert(Shows(b, "Fury") and Shows(b, "60, item level 55") and Shows(b, "Alchemy 300, Herbalism 5"), "Anna's details")
     assert(Shows(b, "None recorded in the last 30 days"), "attendance")
@@ -1333,6 +1358,44 @@ Test("the window works from creating a raid to replying to a request", function(
     assert(Shows(b, "Holy"), "own spec")
     Choose(b, "Tanks")
     assert(Shows(b, "Nobody matches."), "no tanks")
+    Click(b, "Professions")
+    ClickRow(b, "Alchemy")
+    ClickRow(b, "Anna Stone", ALCHEMY)
+    local function CountRequestable()
+        world.Run(1)
+        local count = 0
+        for _, frame in ipairs(b.frames) do
+            if frame._text == "+" and frame:IsVisible() then count = count + 1 end
+        end
+        return count
+    end
+    Equal(CountRequestable(), 2, "both recipes")
+    for bind, expected in pairs({ [1] = 1, [2] = 2, [4] = 1 }) do -- on pickup, on equip, quest item
+        b.binds[17628] = bind
+        b.ns.Fire("changed")
+        Equal(CountRequestable(), expected, "binding " .. bind)
+        Equal(Shows(b, "BoP"), expected == 1, "label for binding " .. bind)
+    end
+    b.binds[17628] = nil
+    b.ns.Fire("changed")
+    world.Run(1)
+    Click(b, "+")
+    assert(Shows(b, "New request"), "request form")
+    -- The simulated game gives recipes with an even number an item.
+    local requested = Box(b, "type its name"):GetText()
+    assert(requested:find("^Flask of"), "item filled in")
+    Equal(Box(b, "Optional"):GetText(), "Anna Stone can make this", "note names the crafter")
+    Click(b, "Post")
+    world.Run(3)
+    assert(Shows(b, "Requests (1)") and Shows(b, requested), "posted")
+    Click(b, "Close listing")
+    Click(b, "Members")
+    ClickRow(b, "Bert Hill", 333)
+    assert(Shows(b, "Enchant Cloak"), "own recipes")
+    Click(b, "+")
+    Equal(Box(b, "type its name"):GetText(), "Enchant Cloak", "an enchant is requested by name")
+    Equal(Box(b, "Optional"):GetText(), "", "no note about ourselves")
+    Click(b, "Back")
     Click(a, "Sync now")
     a.env.SlashCmdList.GUILDMANAGER("status")
     a.env.SlashCmdList.GUILDMANAGER("settings")

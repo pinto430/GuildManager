@@ -1,10 +1,10 @@
--- Main window: tabs for raids, the market, professions, members and management, with the sync status below.
+-- Main window: tabs for raids, the market, members and management, with the sync status below.
 local _, ns = ...
 
 local UI = ns.UI
 
 local WIDTH, HEIGHT = 800, 590
-local RAIDS, MARKET, PROFESSIONS, MEMBERS, MANAGEMENT = 1, 2, 3, 4, 5
+local RAIDS, MARKET, MEMBERS, MANAGEMENT = 1, 2, 3, 4
 
 local window
 local refreshPending = false
@@ -68,7 +68,6 @@ local function CreateWindow()
     frame.panes = {
         [RAIDS] = ns.CreateRaidPane(frame),
         [MARKET] = ns.CreateMarketPane(frame),
-        [PROFESSIONS] = ns.CreateProfessionPane(frame),
         [MEMBERS] = ns.CreateMemberPane(frame),
         [MANAGEMENT] = ns.CreateManagementPane(frame),
     }
@@ -84,7 +83,7 @@ local function CreateWindow()
     frame.noGuild = UI.Label(frame, "Join a guild to plan raids and trade with its members.", "GameFontDisable")
     frame.noGuild:SetPoint("CENTER")
 
-    local names = { "Raids", "Market", "Professions", "Members", "Management" }
+    local names = { "Raids", "Market", "Members", "Management" }
     local tabs = UI.Tabs(frame, names, "PanelTabButtonTemplate", function()
         setupOpen = false
         Refresh()

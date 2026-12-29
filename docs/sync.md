@@ -81,7 +81,7 @@ master loot may be missing, and can be added by hand.
 
 [Professions.lua](../GuildManager/Professions.lua) keeps one record per character: skill levels
 (`GetProfessions`) and the IDs of learned recipes (`C_TradeSkillUI`), stored as differences to
-keep them small. Names, icons and reagents come from each player's own game. New recipes are
+keep them small, and known specializations (as spells, `C_SpellBook`). Names, icons and reagents come from each player's own game. New recipes are
 shared at once, skill gains at most every 15 minutes. Recipes in someone else's linked window
 are ignored.
 

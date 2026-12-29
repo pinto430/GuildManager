@@ -1,4 +1,5 @@
--- Members tab: every member with their level and specs, and details of the selected one.
+-- Members tab: a view of the characters with their level and specs, and one of the professions
+-- (see ProfessionPane.lua).
 local _, ns = ...
 
 local UI, Members, Profiles, Permissions = ns.UI, ns.Members, ns.Profiles, ns.Permissions
@@ -90,7 +91,10 @@ local function ProfessionText(name)
     local parts = {}
     for _, record in ipairs(ns.Professions.List()) do
         if record.a == name then
-            for _, entry in ipairs(record.d.p) do table.insert(parts, ("%s %d"):format(entry.n, entry.k)) end
+            for _, entry in ipairs(record.d.p) do
+                local special = ns.Professions.Specialization(entry)
+                table.insert(parts, ("%s %d%s"):format(entry.n, entry.k, special and " (" .. special .. ")" or ""))
+            end
         end
     end
     return parts[1] and table.concat(parts, ", ") or "|cff888888None shared|r"
@@ -171,7 +175,7 @@ local function Filters()
     return options
 end
 
-function ns.CreateMemberPane(parent)
+local function CreateCharacterView(parent)
     local pane = CreateFrame("Frame", nil, parent)
     pane.search = UI.EditBox(pane, 200, "Search for a member, class or spec", 60)
     pane.search:SetPoint("TOPLEFT", 14, -10)
@@ -203,6 +207,30 @@ function ns.CreateMemberPane(parent)
             #list, shared, GetNumGuildMembers()))
         self.detail:SetShown(self.selected ~= nil)
         if self.selected then self.detail:Refresh(self.selected) end
+    end
+    return pane
+end
+
+function ns.CreateMemberPane(parent)
+    local pane = CreateFrame("Frame", nil, parent)
+    local holder = CreateFrame("Frame", nil, pane)
+    holder:SetPoint("TOPLEFT", 8, -4)
+    holder:SetSize(300, 24)
+    pane.views = { CreateCharacterView(pane), ns.CreateProfessionView(pane) }
+    pane.view = 1
+    for _, view in ipairs(pane.views) do
+        view:SetPoint("TOPLEFT", 0, -28)
+        view:SetPoint("BOTTOMRIGHT")
+    end
+    local tabs = UI.Tabs(holder, { "Characters", "Professions" }, "PanelTopTabButtonTemplate", function(index)
+        pane.view = index
+        pane:Refresh()
+    end)
+    tabs[1]:SetPoint("BOTTOMLEFT")
+
+    function pane:Refresh()
+        for index, view in ipairs(self.views) do view:SetShown(index == self.view) end
+        self.views[self.view]:Refresh()
     end
     return pane
 end

@@ -173,7 +173,7 @@ function wow.NewWorld()
             name = name, locked = options.locked or false, online = true, events = {}, timers = {},
             frames = {}, prints = {}, tokens = 10, throttled = 0, missingGlobals = {}, writes = {},
             invited = {}, whispers = {}, itemCounts = {},
-            level = 60, itemLevel = 55.7, keyring = {},
+            level = 60, itemLevel = 55.7, keyring = {}, knownSpells = {}, binds = {},
             professions = {}, drops = {}, quality = {},
         }
         function client.InRaid(unit)
@@ -269,6 +269,8 @@ function wow.NewWorld()
                     } }
                 end,
             },
+            -- client.knownSpells = { [spell ID] = true }
+            C_SpellBook = { IsSpellKnown = function(id) return client.knownSpells[id] == true end },
             C_Spell = {
                 GetSpellName = function(id) return world.spells[id] end, GetSpellTexture = function() return 1 end,
                 RequestLoadSpellData = function() end,
@@ -326,7 +328,8 @@ function wow.NewWorld()
                     return (text:gsub("%x%x", function(hex) return string.char(tonumber(hex, 16)) end))
                 end,
             },
-            Enum = { BagIndex = { Keyring = -1 }, SendAddonMessageResult = {
+            Enum = { BagIndex = { Keyring = -1 },
+                ItemBind = { OnAcquire = 1, OnEquip = 2, Quest = 4, ToWoWAccount = 7, ToBnetAccount = 8 }, SendAddonMessageResult = {
                 Success = 0, AddonMessageThrottle = 3, ChannelThrottle = 8, AddOnMessageLockdown = 11,
             } },
             C_ChatInfo = {
@@ -382,6 +385,11 @@ function wow.NewWorld()
             C_Item = {
                 GetItemInfoInstant = function(link)
                     return tonumber(link:match("item:(%d+)")) or (link == "Flask of Titans" and 13510 or nil)
+                end,
+                -- client.binds = { [item ID] = how it binds }. Items not listed aren't loaded yet.
+                GetItemInfo = function(id)
+                    if not client.binds[id] then return end
+                    return "", "", 1, 1, 1, "", "", 1, "", 1, 0, 0, 0, client.binds[id], 0
                 end,
                 GetItemNameByID = function(id) return id == 13510 and "Flask of Titans" or nil end,
                 GetItemIconByID = function() return 1 end, GetItemQualityByID = function(id) return client.quality[id] or 1 end,

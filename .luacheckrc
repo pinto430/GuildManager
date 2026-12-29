@@ -20,7 +20,7 @@ globals = {
 read_globals = {
     -- Namespaces and tables
     "C_ChatInfo", "C_Container", "C_DateAndTime", "C_EncodingUtil", "C_GuildInfo", "C_Item", "C_LootHistory", "C_PartyInfo",
-    "C_Spell", "C_Timer", "C_TradeSkillUI",
+    "C_Spell", "C_SpellBook", "C_Timer", "C_TradeSkillUI",
     "ChatFrameUtil", "Enum", "GameTooltip", "ITEM_QUALITY_COLORS", "Item",
     "MinimalSliderWithSteppersMixin", "Minimap", "RAID_CLASS_COLORS", "ScrollBoxConstants",
     "ScrollUtil", "Settings", "StackSplitFrame", "UIParent", "UISpecialFrames", "ACCEPT", "CANCEL",

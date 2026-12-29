@@ -174,6 +174,18 @@ local function RequestItem(itemID)
     end
 end
 
+-- True if an item can't be traded: bound when picked up, a quest item, or bound to an
+-- account. False until the game has loaded the item, which redraws the window.
+function UI.IsBound(itemID)
+    local bind = select(14, C_Item.GetItemInfo(itemID))
+    if not bind then
+        RequestItem(itemID)
+        return false
+    end
+    local Bind = Enum.ItemBind
+    return bind == Bind.OnAcquire or bind == Bind.Quest or bind == Bind.ToWoWAccount or bind == Bind.ToBnetAccount
+end
+
 function UI.ItemIcon(item)
     return item.i and C_Item.GetItemIconByID(item.i) or UI.QUESTION_ICON
 end

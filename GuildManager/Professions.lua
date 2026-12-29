@@ -20,6 +20,17 @@ local MAX_PACKED = 9000
 -- Herbalism, Skinning and Fishing have no recipes. (Mining has smelting.)
 local WITHOUT_RECIPES = { [182] = true, [393] = true, [356] = true }
 
+-- Specializations are spells a character knows: { spell ID, skill line, English name, spell of
+-- the specialization it builds on }. IDs were checked against Wowhead's Forever pages.
+local SPECIALIZATIONS = {
+    { 9788, 164, "Armorsmith" }, { 9787, 164, "Weaponsmith" },
+    { 17041, 164, "Master Axesmith", 9787 }, { 17040, 164, "Master Hammersmith", 9787 },
+    { 17039, 164, "Master Swordsmith", 9787 },
+    { 10656, 165, "Dragonscale Leatherworking" }, { 10658, 165, "Elemental Leatherworking" },
+    { 10660, 165, "Tribal Leatherworking" },
+    { 20219, 202, "Gnomish Engineer" }, { 20222, 202, "Goblin Engineer" },
+}
+
 -- Recipe IDs are sorted and stored as the differences between them, in hexadecimal.
 local function Pack(ids)
     table.sort(ids)
@@ -43,7 +54,8 @@ local function Unpack(text)
 end
 
 -- Contents: c class, p professions { s skill line ID, n name, k skill, m highest skill,
--- r packed recipe IDs, or nil if that window hasn't been opened yet }
+-- r packed recipe IDs, or nil if that window hasn't been opened yet,
+-- z specialization spell IDs, or nil if none }
 Store.DefineKind("P", false, function(data)
     if type(data.p) ~= "table" then return nil end
     local clean, seen = { p = {} }, {}
@@ -56,8 +68,15 @@ Store.DefineKind("P", false, function(data)
             seen[line] = true
             local recipes = entry.r
             if type(recipes) ~= "string" or #recipes > MAX_PACKED or recipes:find("[^%x ]") then recipes = nil end
+            local has, known = {}, {}
+            for slot = 1, type(entry.z) == "table" and #SPECIALIZATIONS or 0 do
+                if entry.z[slot] then has[entry.z[slot]] = true end
+            end
+            for _, special in ipairs(SPECIALIZATIONS) do
+                if has[special[1]] and special[2] == line then table.insert(known, special[1]) end
+            end
             table.insert(clean.p, {
-                s = line, n = name, r = recipes,
+                s = line, n = name, r = recipes, z = known[1] and known or nil,
                 k = ns.CleanInteger(entry.k, 0, 9999) or 0, m = ns.CleanInteger(entry.m, 0, 9999) or 0,
             })
         end
@@ -69,6 +88,26 @@ end)
 
 function Professions.HasRecipes(line)
     return not WITHOUT_RECIPES[line]
+end
+
+-- An entry's specialization, such as "Goblin Engineer" or "Tribal", or nil. Names come from
+-- the game, without the profession's own name.
+function Professions.Specialization(entry)
+    local has, names = {}, {}
+    for _, id in ipairs(entry.z or {}) do has[id] = true end
+    for _, special in ipairs(SPECIALIZATIONS) do -- a master smith's also covers Weaponsmith
+        if has[special[1]] and special[4] then has[special[4]] = nil end
+    end
+    for _, special in ipairs(SPECIALIZATIONS) do
+        if has[special[1]] then
+            local name = C_Spell.GetSpellName(special[1])
+            if not name or name == "" or issecretvalue(name) then name = special[3] end
+            local from, to = name:find(entry.n, 1, true)
+            local short = from and strtrim(name:sub(1, from - 1) .. name:sub(to + 1)) or name
+            table.insert(names, short ~= "" and short or name)
+        end
+    end
+    return names[1] and table.concat(names, ", ") or nil
 end
 
 -- Everyone in the guild who shared their professions: those online first, then by name.
@@ -131,7 +170,7 @@ end
 -- Every profession in the guild with its members, by name:
 --   { line, name, members = { { record, entry, matches } } }
 -- Members are listed online first, then by skill. With a search text, only those whose
--- name, profession or recipes match are listed. matches is the number of matching recipes.
+-- name, profession, specialization or recipes match are listed. matches is the number of matching recipes.
 function Professions.Groups(search)
     local groups, byLine = {}, {}
     local text = search:lower()
@@ -139,7 +178,8 @@ function Professions.Groups(search)
         local nameMatches = record.a:lower():find(text, 1, true) ~= nil
         for _, entry in ipairs(record.d.p) do
             local matches = search ~= "" and #Professions.Find(entry, search) or 0
-            if nameMatches or matches > 0 or entry.n:lower():find(text, 1, true) then
+            local words = (entry.n .. "\n" .. (Professions.Specialization(entry) or "")):lower()
+            if nameMatches or matches > 0 or words:find(text, 1, true) then
                 local group = byLine[entry.s]
                 if not group then
                     group = { line = entry.s, name = entry.n, members = {} }
@@ -193,6 +233,14 @@ local function SavedRecipes()
     return ns.db.recipes[guid]
 end
 
+local function KnownSpecializations(line)
+    local known = {}
+    for _, special in ipairs(SPECIALIZATIONS) do
+        if special[2] == line and C_SpellBook.IsSpellKnown(special[1]) then table.insert(known, special[1]) end
+    end
+    return known[1] and known or nil
+end
+
 local function ReadProfessions()
     local list, slots = {}, { GetProfessions() }
     local saved = SavedRecipes()
@@ -200,7 +248,9 @@ local function ReadProfessions()
         if slots[index] then
             local name, _, rank, maxRank, _, _, line = GetProfessionInfo(slots[index])
             if name and line then
-                table.insert(list, { s = line, n = name, k = rank, m = maxRank, r = saved[line] })
+                table.insert(list, {
+                    s = line, n = name, k = rank, m = maxRank, r = saved[line], z = KnownSpecializations(line),
+                })
             end
         end
     end
@@ -214,7 +264,10 @@ local function Compare(old, new)
     local change
     for index, entry in ipairs(new) do
         local before = old[index]
-        if before.s ~= entry.s or before.r ~= entry.r then return "recipes" end
+        if before.s ~= entry.s or before.r ~= entry.r
+            or table.concat(before.z or {}, ",") ~= table.concat(entry.z or {}, ",") then
+            return "recipes"
+        end
         if before.k ~= entry.k or before.m ~= entry.m then change = "skill" end
     end
     return change
@@ -320,6 +373,7 @@ end
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:RegisterEvent("SKILL_LINES_CHANGED")
+events:RegisterEvent("SPELLS_CHANGED") -- learning a specialization
 events:RegisterEvent("TRADE_SKILL_SHOW")
 events:RegisterEvent("TRADE_SKILL_LIST_UPDATE")
 events:RegisterEvent("NEW_RECIPE_LEARNED")

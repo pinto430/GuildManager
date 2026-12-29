@@ -3,7 +3,7 @@
 Versions follow [Semantic Versioning](https://semver.org/). Keep the top entry in step
 with `## Version` in [GuildManager.toc](GuildManager/GuildManager.toc).
 
-## 0.4.0 - unreleased
+## 0.4.0
 
 - Market tab: replaces For sale and Requests, and adds guild requests. Each has its own inner tab.
   Claims reserve a quantity, and a fully claimed listing shows as pending until its owner marks
@@ -12,7 +12,9 @@ with `## Version` in [GuildManager.toc](GuildManager/GuildManager.toc).
   record raids, post guild requests, post requests and sell items. Only officers see the tab.
   Replaces the Permissions button.
 - The market form has a square to drop an item in. It shows the icon and lights up while you drag.
-- Professions tab: every profession with its members below, and what each can make. Search for a
+- Professions, inside the Members tab: every profession with its members and their specialization,
+  and what each can make. Click + next to a recipe to request it in the Market,
+  unless the item binds when picked up. Search for a
   recipe to see who can make it.
 - Raid profiles button: allowed ranks edit the items new raids require and those recommended per
   spec, for the whole guild.

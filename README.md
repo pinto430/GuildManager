@@ -29,7 +29,9 @@ the game yet. See [First test in game](#first-test-in-game).
 - **Market:** guild requests (such as flasks for a raid), personal requests and items for sale, in a tab each and
   marked as open, partly claimed or pending. Others claim how many they want or can supply,
   first come first served. The owner marks a claim as done, or releases it.
-- **Professions:** every profession with its members below. Click a member for their recipes, or search
+- **Professions** (inside Members): every profession with its members below, and their specialization,
+  such as Armorsmith or Goblin Engineer. The + next to a recipe starts a request for it.
+  Items that bind when picked up show BoP instead. Click a member for their recipes, or search
   for a recipe to see who can make it. Hover over a recipe for its reagents.
 - **Members:** level, item level, dual spec, professions, attunements and dungeon keys of each
   member, and how many of the last 30 days' raids they joined. Filter by role, or by who has or
@@ -65,7 +67,7 @@ the game yet. See [First test in game](#first-test-in-game).
 - Only the author can edit or cancel a post.
 - The game only lists recipes while a profession window is open, so everyone opens each of their
   professions once. Setup has a button for each. New recipes are added as they are learned.
-- Only members with the addon appear in the Professions tab, and drop off after 90 days without playing.
+- Only members with the addon appear under Professions, and drop off after 90 days without playing.
 - You choose your specs yourself in Setup. The game doesn't tell addons which spec your talents
   amount to. Everything else in the Members tab is read automatically.
 - A key counts if it's in your bags, bank or key ring. Only Onyxia's Lair needs an item per player.

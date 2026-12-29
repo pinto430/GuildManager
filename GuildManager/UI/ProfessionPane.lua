@@ -1,9 +1,9 @@
--- Professions tab: every profession with its members below, and the recipes of the selected one.
+-- Professions view of the Members tab: every profession with its members below, and the recipes of the selected one.
 local _, ns = ...
 
 local UI, Professions, Permissions = ns.UI, ns.Professions, ns.Permissions
 
-local LIST_WIDTH = 330
+local LIST_WIDTH = 390
 
 local function OnlineText(name)
     return Permissions.IsOnline(name) and "|cff40ff40Online|r" or "|cff888888Offline|r"
@@ -26,6 +26,10 @@ local function CreateMemberRow(pane)
         row.name:SetWordWrap(false)
         row.skill = UI.Label(row, "", "GameFontHighlightSmall")
         row.skill:SetPoint("LEFT", row.name, "RIGHT", 6, 0)
+        row.special = UI.Label(row, "", "GameFontNormalSmall")
+        row.special:SetPoint("LEFT", 212, 0)
+        row.special:SetWidth(115)
+        row.special:SetWordWrap(false)
         row.online = UI.Label(row, "", "GameFontHighlightSmall")
         row.online:SetPoint("RIGHT", -8, 0)
         row:SetScript("OnClick", function()
@@ -51,14 +55,16 @@ local function UpdateMemberRow(pane)
             row.count:SetText(("%d member%s"):format(#group.members, #group.members == 1 and "" or "s"))
             row.name:SetText("")
             row.skill:SetText("")
+            row.special:SetText("")
             row.online:SetText("")
             return
         end
         row.heading:SetText("")
         row.count:SetText("")
         row.name:SetText(UI.PlayerName(item.record.a, item.record.d.c))
-        row.skill:SetText(item.matches and ("%d match%s"):format(item.matches, item.matches == 1 and "" or "es")
-            or tostring(item.entry.k))
+        row.skill:SetText(tostring(item.entry.k))
+        row.special:SetText(item.matches and ("|cffffffff%d match%s|r"):format(item.matches,
+            item.matches == 1 and "" or "es") or Professions.Specialization(item.entry) or "")
         row.online:SetText(OnlineText(item.record.a))
     end
 end
@@ -83,21 +89,50 @@ local function ShowRecipeTooltip(row)
     GameTooltip:Show()
 end
 
+-- Starts a request in the Market for what a recipe makes. Enchants make no item, so they are
+-- asked for by name.
+local function RequestRecipe(recipe, crafter)
+    local itemID = Professions.Details(recipe.id).item
+    ns.OpenRequestForm({
+        item = { i = itemID, n = itemID and C_Item.GetItemNameByID(itemID) or recipe.name, q = 1 },
+        note = crafter ~= ns.me and crafter .. " can make this" or nil,
+    })
+end
+
 local function CreateRecipeRow(row)
+    row.request = UI.Button(row, "+", 24, function() RequestRecipe(row.item, row.item.crafter) end)
+    row.request:SetPoint("RIGHT", -4, 0)
+    row.request:SetScript("OnEnter", function()
+        GameTooltip:SetOwner(row.request, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Request this")
+        GameTooltip:AddLine(Permissions.Can(ns.me, "request")
+            and "Opens a new request in the Market. Nothing is posted until you click Post."
+            or "Your guild rank can't post requests.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    row.request:SetScript("OnLeave", GameTooltip_Hide)
+    row.request:SetMotionScriptsWhileDisabled(true)
+    row.bound = UI.Label(row, "BoP", "GameFontDisableSmall")
+    row.bound:SetPoint("RIGHT", -6, 0)
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(18, 18)
     row.icon:SetPoint("LEFT", 6, 0)
     row.name = UI.Label(row, "", "GameFontHighlight")
     row.name:SetPoint("LEFT", 30, 0)
-    row.name:SetPoint("RIGHT", -8, 0)
+    row.name:SetPoint("RIGHT", row.request, "LEFT", -6, 0)
     row.name:SetWordWrap(false)
     row:SetScript("OnEnter", ShowRecipeTooltip)
     row:SetScript("OnLeave", GameTooltip_Hide)
 end
 
 local function UpdateRecipeRow(row, item)
-    row.icon:SetTexture(Professions.Details(item.id).icon or UI.QUESTION_ICON)
+    local details = Professions.Details(item.id)
+    local isBound = details.item ~= nil and UI.IsBound(details.item)
+    row.icon:SetTexture(details.icon or UI.QUESTION_ICON)
     row.name:SetText(item.name)
+    row.request:SetShown(not isBound)
+    row.bound:SetShown(isBound)
+    row.request:SetEnabled(Permissions.Can(ns.me, "request"))
 end
 
 local function CreateDetail(parent, pane)
@@ -127,7 +162,9 @@ local function CreateDetail(parent, pane)
         local record, entry = member.record, member.entry
         local all = Professions.Recipes(entry)
         self.name:SetText(UI.PlayerName(record.a, record.d.c))
-        self.info:SetText(("%s  %d / %d%s"):format(entry.n, entry.k, entry.m,
+        local special = Professions.Specialization(entry)
+        local title = entry.n .. (special and " (" .. special .. ")" or "")
+        self.info:SetText(("%s  %d / %d%s"):format(title, entry.k, entry.m,
             all and ("  |cff888888(%d recipe%s)|r"):format(#all, #all == 1 and "" or "s") or ""))
         local others = {}
         for _, other in ipairs(record.d.p) do
@@ -137,14 +174,16 @@ local function CreateDetail(parent, pane)
             others[1] and ".  Also: " .. table.concat(others, ", ") or ""))
         self.whisper:SetShown(record.a ~= ns.me)
         -- If only the member or the profession matched, show everything they can make.
-        self.recipes:SetItems(Professions.Find(entry, member.matches and search or ""),
+        local recipes = Professions.Find(entry, member.matches and search or "")
+        for _, recipe in ipairs(recipes) do recipe.crafter = record.a end
+        self.recipes:SetItems(recipes,
             Professions.HasRecipes(entry.s) and "Recipes appear here once they open this profession's window."
             or entry.n .. " has no recipes.")
     end
     return detail
 end
 
-function ns.CreateProfessionPane(parent)
+function ns.CreateProfessionView(parent)
     local pane = CreateFrame("Frame", nil, parent)
     pane.collapsed = {} -- [skill line] = true
 
