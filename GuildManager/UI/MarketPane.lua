@@ -335,6 +335,7 @@ function ns.CreateMarketPane(parent)
     for index, view in ipairs(VIEWS) do names[index] = view.name end
     local tabs = UI.Tabs(holder, names, "PanelTopTabButtonTemplate", function(index)
         pane.form:Hide()
+        pane.quests:Hide()
         pane:ShowView(VIEWS[index].key)
     end)
     tabs[1]:SetPoint("BOTTOMLEFT")
@@ -356,6 +357,12 @@ function ns.CreateMarketPane(parent)
         pane:Edit(pane.view == "s" and "s" or "w", nil, { isGuild = pane.view == "g" })
     end)
     pane.create:SetPoint("BOTTOMLEFT", 6, 8)
+    pane.fromQuest = UI.Button(pane, "From a quest", 110, function()
+        pane.form:Hide()
+        pane.quests:Show()
+        pane:Refresh()
+    end)
+    pane.fromQuest:SetPoint("LEFT", pane.create, "RIGHT", 4, 0)
     pane.noCreate = UI.Label(pane, "", "GameFontDisableSmall")
     pane.noCreate:SetPoint("BOTTOMLEFT", 10, 13)
     pane.noCreate:SetWidth(LIST_WIDTH - 20)
@@ -368,6 +375,13 @@ function ns.CreateMarketPane(parent)
     pane.detail:SetAllPoints()
     pane.form = CreateForm(right, pane)
     pane.form:SetAllPoints()
+    pane.quests = ns.CreateQuestView(right, function(quest, item)
+        pane:Edit("w", nil, { item = item, note = ns.Quests.Note(quest) })
+    end, function()
+        pane.quests:Hide()
+        pane:Refresh()
+    end)
+    pane.quests:SetAllPoints()
 
     function pane:ShowView(key)
         self.view = key
@@ -378,6 +392,7 @@ function ns.CreateMarketPane(parent)
     function pane:Select(listingID)
         self.selectedID = listingID
         self.form:Hide()
+        self.quests:Hide()
         local listing = ns.Store.Get(listingID)
         if listing then self.detail:Load(listing) end
         self:ShowView(listing and Market.Section(listing) or self.view)
@@ -385,6 +400,7 @@ function ns.CreateMarketPane(parent)
 
     -- listing is nil for a new one; see form:Open for preset.
     function pane:Edit(listingType, listing, preset)
+        self.quests:Hide()
         self.form:Open(listingType, listing, preset)
         local isGuild = listing and Market.IsGuildRequest(listing) or preset and preset.isGuild
         self:ShowView(isGuild and "g" or listingType)
@@ -408,7 +424,7 @@ function ns.CreateMarketPane(parent)
         for _, listing in ipairs(listings) do
             if listing.id == self.selectedID then self.listing = listing end
         end
-        local editing = self.form:IsShown()
+        local editing = self.form:IsShown() or self.quests:IsShown()
         if not self.listing and listings[1] and not editing then
             self.listing = listings[1]
             self.selectedID = self.listing.id
@@ -418,8 +434,10 @@ function ns.CreateMarketPane(parent)
         local canCreate = Permissions.Can(ns.me, view.permission)
         self.create:SetText(view.create)
         self.create:SetShown(canCreate)
+        self.fromQuest:SetShown(canCreate and self.view == "w")
         self.noCreate:SetShown(not canCreate)
         self.noCreate:SetText("Your rank can't post here. Allowed: " .. Permissions.Describe(view.permission))
+        if self.quests:IsShown() then self.quests:Refresh() end
         self.detail:SetShown(not editing and self.listing ~= nil)
         if self.listing and not editing then self.detail:Refresh(self.listing) end
     end

@@ -186,24 +186,36 @@ function UI.IsBound(itemID)
     return bind == Bind.OnAcquire or bind == Bind.Quest or bind == Bind.ToWoWAccount or bind == Bind.ToBnetAccount
 end
 
+-- The ID of an item in a record. Those added by name only may lack it.
+local foundIDs = {}
+
+function UI.ItemID(item)
+    if item.i or not item.n then return item.i end
+    if foundIDs[item.n] == nil then foundIDs[item.n] = ns.FindItem(item.n) or false end
+    return foundIDs[item.n] or nil
+end
+
 function UI.ItemIcon(item)
-    return item.i and C_Item.GetItemIconByID(item.i) or UI.QUESTION_ICON
+    local itemID = UI.ItemID(item)
+    return itemID and C_Item.GetItemIconByID(itemID) or UI.QUESTION_ICON
 end
 
 -- The name in the player's own language, colored by quality.
 function UI.ItemName(item)
-    if not item.i then return item.n end
-    RequestItem(item.i)
-    local name = C_Item.GetItemNameByID(item.i) or item.n
-    local quality = C_Item.GetItemQualityByID(item.i)
+    local itemID = UI.ItemID(item)
+    if not itemID then return item.n end
+    RequestItem(itemID)
+    local name = C_Item.GetItemNameByID(itemID) or item.n
+    local quality = C_Item.GetItemQualityByID(itemID)
     local color = quality and ITEM_QUALITY_COLORS[quality]
     return color and color.hex .. name .. "|r" or name
 end
 
 function UI.ShowItemTooltip(owner, item)
-    if not item or not item.i then return end
+    local itemID = item and UI.ItemID(item)
+    if not itemID then return end
     GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
-    GameTooltip:SetHyperlink("item:" .. item.i)
+    GameTooltip:SetHyperlink("item:" .. itemID)
     GameTooltip:Show()
 end
 
@@ -234,15 +246,11 @@ function UI.ItemBox(parent, width)
         end
     end
 
-    -- Returns itemID (nil if it was only typed) and name, or nothing if empty.
+    -- Returns itemID (nil if the name isn't known) and name, or nothing if empty.
     function box:GetItem()
         local text = ns.CleanText(self:GetText(), 60)
         if text == "" then return nil, nil end
-        local itemID = self.itemID
-        if not itemID and not tonumber(text) then
-            itemID = C_Item.GetItemInfoInstant(text) -- only finds items the game has seen
-        end
-        return itemID, text
+        return self.itemID or ns.FindItem(text), text
     end
 
     -- Returns true if an item was being dragged.

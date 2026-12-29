@@ -3,7 +3,7 @@
 A World of Warcraft: Forever addon for planning guild raids and trading within the guild.
 Data is shared directly between guild members who have the addon.
 
-**Status:** 0.4.0. The sync logic is tested in simulation, but nothing has been tested in
+**Status:** 0.5.0. The sync logic is tested in simulation, but nothing has been tested in
 the game yet. See [First test in game](#first-test-in-game).
 
 ## Features
@@ -29,6 +29,8 @@ the game yet. See [First test in game](#first-test-in-game).
 - **Market:** guild requests (such as flasks for a raid), personal requests and items for sale, in a tab each and
   marked as open, partly claimed or pending. Others claim how many they want or can supply,
   first come first served. The owner marks a claim as done, or releases it.
+- **Quest items:** From a quest, in the Requests tab, lists what the quests in your log still need, how
+  much you have, and who in the guild can make it. Request one item or all of a quest.
 - **Professions** (inside Members): every profession with its members below, and their specialization,
   such as Armorsmith or Goblin Engineer. The + next to a recipe starts a request for it.
   Items that bind when picked up show BoP instead. Click a member for their recipes, or search

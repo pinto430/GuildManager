@@ -1524,6 +1524,76 @@ Test("raid profiles are edited in the window", function()
     Equal(a.ns.Raids.List()[1].d.s, before, "editing without touching the time keeps it")
 end)
 
+Test("quest items can be requested", function()
+    local world = wow.NewWorld()
+    local a, b = world.Join("Anna Stone"), world.Join("Bert Hill")
+    world.spells = { [22926] = "Cured Rugged Hide" }
+    world.Run(20)
+    Learn(b, { { line = 165, name = "Leatherworking", rank = 300, recipes = { [22926] = true } } })
+    OpenWindow(world, b, 1)
+    world.Run(12)
+    local function Item(text, have, needed, finished)
+        return { text = text, type = "item", numFulfilled = have, numRequired = needed, finished = finished or false }
+    end
+    a.quests = {
+        { title = "Eastern Plaguelands" }, -- a heading of the quest log
+        { title = "Anthion's Strange Request", objectives = {
+            Item("0/3 Dark Iron Bar", 0, 3), Item("Enchanted Leather: 5/20", 5, 20), Item("1/4 Cured Rugged Hide", 1, 4),
+            Item("3/3 Mooncloth", 3, 3, true), Item("0/1 Flask of Titans", 0, 1), Item("", 0, 1),
+        } },
+        { title = "Kill things", objectives = {
+            { text = "0/10 Ghoul slain", type = "monster", numFulfilled = 0, numRequired = 10, finished = false },
+        } },
+    }
+    a.itemCounts[13510] = 1 -- the flask is in the bank
+    local quests = a.ns.Quests.List()
+    Equal(#quests, 1, "quests that need items")
+    local names = {}
+    for _, item in ipairs(quests[1].items) do table.insert(names, item.n .. " " .. item.q) end
+    Equal(table.concat(names, ","), "Dark Iron Bar 3,Enchanted Leather 15,Cured Rugged Hide 3", "still missing")
+    Equal(quests[1].items[3].crafters[1], "Bert Hill", "crafter")
+    Equal(quests[1].items[3].i, 22926, "item known through the recipe")
+    Equal(quests[1].items[1].i, 11371, "item known by name")
+    Equal(a.ns.FindItem("Dark Iron Ore"), 11370, "the ore that recipes use")
+    Equal(a.ns.FindItem("Dark Iron"), nil, "part of a name")
+    Equal(a.ns.FindItem("13510"), nil, "a number")
+    local icon = a.ns.UI.ItemIcon
+    a.env.C_Item.GetItemIconByID = function(id) return "icon " .. id end
+    Equal(icon({ n = "MOONCLOTH" }), "icon 14342", "icon by name")
+    Equal(icon({ n = "Nonsense" }), a.ns.UI.QUESTION_ICON, "unknown name")
+
+    a.env.SlashCmdList.GUILDMANAGER("")
+    Click(a, "Close setup")
+    world.Run(1)
+    Click(a, "Market")
+    assert(not Shows(a, "From a quest"), "only for requests")
+    Click(a, "Requests")
+    Click(a, "From a quest")
+    assert(Shows(a, "Anthion's Strange Request") and Shows(a, "You have 5 of 20."), "list")
+    assert(Shows(a, "Made by: Bert Hill"), "crafter shown")
+    Click(a, "Request")
+    Equal(Box(a, "type its name"):GetText(), "Dark Iron Bar", "form filled in")
+    Equal(Box(a, "Optional"):GetText(), "For the quest Anthion's Strange Request", "note")
+    Click(a, "Post")
+    Click(a, "From a quest")
+    assert(Shows(a, "Requested"), "marked")
+    a.binds[22926] = 1
+    a.Fire("QUEST_LOG_UPDATE")
+    world.Run(1)
+    assert(Shows(a, "BoP") and not Shows(a, "Request all"), "one left, so no button for all")
+    a.binds[22926] = nil
+    a.Fire("QUEST_LOG_UPDATE")
+    world.Run(1)
+    Click(a, "Request all")
+    world.Run(3)
+    Equal(#b.ns.Market.Board().w, 3, "each item once")
+    assert(not Shows(a, "Request all"), "nothing left")
+    Click(a, "Back")
+    a.quests = {}
+    Click(a, "From a quest")
+    assert(Shows(a, "None of your quests need items"), "empty")
+end)
+
 Test("someone without a guild gets a message, not an error", function()
     local world = wow.NewWorld()
     local a = world.Join("Anna Stone", { guild = false })

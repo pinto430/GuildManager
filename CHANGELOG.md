@@ -3,6 +3,14 @@
 Versions follow [Semantic Versioning](https://semver.org/). Keep the top entry in step
 with `## Version` in [GuildManager.toc](GuildManager/GuildManager.toc).
 
+## 0.5.0
+
+- Requests for quests: From a quest, in the Requests tab, lists the items your quests still need and
+  who in the guild can make them. Request them one by one, or all of a quest at once.
+- Items typed by name, and those quests ask for, now show their icon and tooltip even if you have
+  never seen the item. This needs the item's exact English name.
+- Works together with 0.4.0.
+
 ## 0.4.0
 
 - Market tab: replaces For sale and Requests, and adds guild requests. Each has its own inner tab.

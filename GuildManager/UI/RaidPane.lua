@@ -164,7 +164,7 @@ end
 local function ShowNeedTooltip(row)
     local item = row.item
     if item.heading then return end
-    if item.i then
+    if UI.ItemID(item) then
         UI.ShowItemTooltip(row, item)
     else
         GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
@@ -254,7 +254,8 @@ local function UpdateNeedRow(pane)
         end
         row.icon:SetTexture(UI.ItemIcon(item))
         row.name:SetText(("%s x%d"):format(UI.ItemName(item), item.q))
-        local count = item.i and C_Item.GetItemCount(item.i, true)
+        local itemID = UI.ItemID(item)
+        local count = itemID and C_Item.GetItemCount(itemID, true)
         local text
         if item.f == Profiles.SHARED then
             text = count and ("You have %d"):format(count)

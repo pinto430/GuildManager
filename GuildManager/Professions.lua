@@ -207,6 +207,22 @@ function Professions.Groups(search)
     return groups
 end
 
+-- Members who can make an item, by the exact name of its recipe, and the item's ID if known.
+function Professions.Crafters(itemName)
+    local names, itemID, wanted = {}, nil, itemName:lower()
+    for _, record in ipairs(Professions.List()) do
+        for _, entry in ipairs(record.d.p) do
+            for _, id in ipairs(Professions.Recipes(entry) or {}) do
+                if Professions.RecipeName(id):lower() == wanted then
+                    itemID = itemID or Professions.Details(id).item
+                    if names[#names] ~= record.a then table.insert(names, record.a) end
+                end
+            end
+        end
+    end
+    return names, itemID
+end
+
 -- What a recipe makes and needs: { icon, item, reagents = { { i item ID, q quantity } } }.
 function Professions.Details(id)
     local details = { reagents = {} }

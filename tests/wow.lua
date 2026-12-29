@@ -173,7 +173,7 @@ function wow.NewWorld()
             name = name, locked = options.locked or false, online = true, events = {}, timers = {},
             frames = {}, prints = {}, tokens = 10, throttled = 0, missingGlobals = {}, writes = {},
             invited = {}, whispers = {}, itemCounts = {},
-            level = 60, itemLevel = 55.7, keyring = {}, knownSpells = {}, binds = {},
+            level = 60, itemLevel = 55.7, keyring = {}, knownSpells = {}, binds = {}, quests = {},
             professions = {}, drops = {}, quality = {},
         }
         function client.InRaid(unit)
@@ -270,6 +270,15 @@ function wow.NewWorld()
                 end,
             },
             -- client.knownSpells = { [spell ID] = true }
+            -- client.quests = { { title, objectives } }, with objectives as the game gives them.
+            C_QuestLog = {
+                GetNumQuestLogEntries = function() return #client.quests, #client.quests end,
+                GetInfo = function(index)
+                    local quest = client.quests[index]
+                    return { questID = index, title = quest.title, isHeader = quest.objectives == nil }
+                end,
+                GetQuestObjectives = function(id) return client.quests[id].objectives end,
+            },
             C_SpellBook = { IsSpellKnown = function(id) return client.knownSpells[id] == true end },
             C_Spell = {
                 GetSpellName = function(id) return world.spells[id] end, GetSpellTexture = function() return 1 end,
