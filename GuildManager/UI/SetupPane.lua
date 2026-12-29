@@ -1,11 +1,11 @@
--- Setup wizard: checks that syncing works, reads recipes, and sets who can create raids.
+-- Setup wizard: checks that syncing works, asks for specs, reads recipes, and sets what each rank may do.
 -- Shown the first time each character opens the window, and by the Setup button.
 local _, ns = ...
 
-local UI, Sync, Professions, Profiles = ns.UI, ns.Sync, ns.Professions, ns.Profiles
+local UI, Sync, Professions, Profiles, Members = ns.UI, ns.Sync, ns.Professions, ns.Profiles, ns.Members
 
-local SYNC, PROFESSIONS, RAIDS = 1, 2, 3
-local STEP_NAMES = { "Syncing", "Professions", "Raids" }
+local SYNC, CHARACTER, PROFESSIONS, RANKS = 1, 2, 3, 4
+local STEP_NAMES = { "Syncing", "Your character", "Professions", "Ranks" }
 
 local DONE = "|A:common-icon-checkmark:14:14|a "
 local WAITING = "|cffffd100-|r  "
@@ -49,7 +49,7 @@ end
 
 local function CreateSyncStep(parent)
     local step = CreateFrame("Frame", nil, parent)
-    step.text = "The addon keeps raids, sales and professions the same for everyone in the guild. It does this "
+    step.text = "The addon keeps raids, sales and members the same for everyone in the guild. It does this "
         .. "by itself. Nothing to set up here, just check that it works."
     step.rows = {}
     for index = 1, 5 do
@@ -74,6 +74,55 @@ local function CreateSyncStep(parent)
 end
 
 -- Step 2 ---------------------------------------------------------------------------------
+
+local function CreateCharacterStep(parent)
+    local step = CreateFrame("Frame", nil, parent)
+    step.text = "Choose the specs of your dual spec, so raid leaders see what you can switch to. Level, "
+        .. "item level, attunements and keys are read from the game. The guild sees all of this in the Members tab."
+
+    -- which: "s" primary spec, "o" secondary
+    local function AddSpec(which, title, none, y)
+        local label = UI.Label(step, title)
+        label:SetPoint("TOPLEFT", 10, y - 6)
+        local options = { { key = "", name = none } }
+        for _, spec in ipairs(Profiles.SPECS) do
+            if spec.class == ns.myClass then table.insert(options, { key = spec.key, name = spec.name }) end
+        end
+        local dropdown = UI.Dropdown(step, 200, options, function(key) Members.ChooseSpec(which, key) end)
+        dropdown:SetPoint("TOPLEFT", 110, y)
+        return dropdown
+    end
+    step.specs = {
+        s = AddSpec("s", "Primary spec", "Choose...", 0),
+        o = AddSpec("o", "Secondary spec", "None", -30),
+    }
+    step.locked = UI.Label(step, "Dual spec isn't unlocked yet.", "GameFontDisableSmall")
+    step.locked:SetPoint("TOPLEFT", 110, -36)
+    step.info = UI.Label(step, "", "GameFontHighlight")
+    step.info:SetPoint("TOPLEFT", 10, -68)
+    local note = UI.Label(step, "Attunements and keys. Looks in your bags, bank and key ring.")
+    note:SetPoint("TOPLEFT", 10, -92)
+    step.attunements = ns.CreateAttunementList(step)
+    step.attunements:SetPoint("TOPLEFT", 4, -112)
+    step.attunements:SetPoint("BOTTOMLEFT", 4, 4)
+    step.attunements:SetWidth(440)
+
+    function step:Refresh()
+        local mine, hasDual = Members.Mine(), GetNumSpecGroups() > 1
+        for which, dropdown in pairs(self.specs) do
+            local key = mine[which] or ""
+            -- Setting it again would close the menu if it's open.
+            if dropdown.value ~= key then dropdown:SetValue(key) end
+        end
+        self.specs.o:SetShown(hasDual)
+        self.locked:SetShown(not hasDual)
+        self.info:SetText(("Level %d, item level %d"):format(mine.l, mine.i))
+        self.attunements:ShowMember(mine)
+    end
+    return step
+end
+
+-- Step 3 ---------------------------------------------------------------------------------
 
 local function CreateProfessionRow(row)
     row.open = UI.Button(row, "Open", 80, function() Professions.OpenWindow(row.item.s) end)
@@ -111,33 +160,21 @@ local function CreateProfessionStep(parent)
     return step
 end
 
--- Step 3 ---------------------------------------------------------------------------------
+-- Step 4 ---------------------------------------------------------------------------------
 
-local function CreateRaidStep(parent)
+local function CreateRankStep(parent)
     local step = CreateFrame("Frame", nil, parent)
-    step.text = "Your spec decides which consumables are recommended to you. Choose who can plan raids if you "
-        .. "are the guild master."
-    local label = UI.Label(step, "Your spec")
-    label:SetPoint("TOPLEFT", 10, -6)
-    local options = {}
-    for _, spec in ipairs(Profiles.SPECS) do
-        if spec.class == ns.myClass then table.insert(options, { key = spec.key, name = spec.name }) end
-    end
-    if options[1] then
-        step.spec = UI.Dropdown(step, 170, options, Profiles.RememberSpec)
-        step.spec:SetPoint("TOPLEFT", 88, 0)
-    end
-    step.permissions = ns.CreatePermissionPane(step)
-    step.permissions:SetPoint("TOPLEFT", 0, -34)
-    step.permissions:SetPoint("BOTTOMRIGHT")
-    step.permissions:Show()
-    function step:Refresh()
-        local spec = Profiles.MySpec().key
-        -- Setting it again would close the menu if it's open.
-        if self.spec and self.spec.value ~= spec then self.spec:SetValue(spec) end
-        self.permissions:Refresh()
-    end
+    step.text = "If you are the guild master, choose what each rank may do. You can change this later in the "
+        .. "Management tab."
+    step.permissions = ns.CreateManagementPane(step)
+    step.permissions:SetAllPoints()
+    function step:Refresh() self.permissions:Refresh() end
     return step
+end
+
+-- The last step is only for those who see the Management tab.
+local function LastStep()
+    return ns.Permissions.SeesManagement() and RANKS or RANKS - 1
 end
 
 -- onClose is called when the player finishes or skips.
@@ -152,8 +189,9 @@ function ns.CreateSetupPane(parent, onClose)
 
     pane.steps = {
         [SYNC] = CreateSyncStep(pane),
+        [CHARACTER] = CreateCharacterStep(pane),
         [PROFESSIONS] = CreateProfessionStep(pane),
-        [RAIDS] = CreateRaidStep(pane),
+        [RANKS] = CreateRankStep(pane),
     }
     for _, step in ipairs(pane.steps) do
         step:SetPoint("TOPLEFT", 8, -80)
@@ -166,7 +204,7 @@ function ns.CreateSetupPane(parent, onClose)
         onClose()
     end
     pane.next = UI.Button(pane, "", 100, function()
-        if pane.step == #pane.steps then
+        if pane.step >= LastStep() then
             Close()
         else
             pane.step = pane.step + 1
@@ -183,12 +221,16 @@ function ns.CreateSetupPane(parent, onClose)
     skip:SetPoint("BOTTOMLEFT", 12, 12)
 
     function pane:Refresh()
-        self.heading:SetText(("Setup, step %d of %d: %s"):format(self.step, #self.steps, STEP_NAMES[self.step]))
+        self.step = math.min(self.step, LastStep())
+        self.heading:SetText(("Setup, step %d of %d: %s"):format(self.step, LastStep(), STEP_NAMES[self.step]))
         self.text:SetText(self.steps[self.step].text)
         for index, step in ipairs(self.steps) do step:SetShown(index == self.step) end
         self.steps[self.step]:Refresh()
         self.back:SetShown(self.step > 1)
-        self.next:SetText(self.step == #self.steps and "Finish" or "Next")
+        self.next:SetText(self.step == LastStep() and "Finish" or "Next")
+    end
+    function pane:GoTo(name)
+        self.step = name == "character" and CHARACTER or SYNC
     end
     -- Called every few seconds.
     function pane:RefreshChecks()

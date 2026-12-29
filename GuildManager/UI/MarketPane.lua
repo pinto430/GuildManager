@@ -7,9 +7,10 @@ local LIST_WIDTH = 400
 
 -- The tabs. key is the section, see Market.Section.
 local VIEWS = {
-    { key = "g", name = "Guild requests", create = "New guild request", empty = "The guild needs nothing right now." },
-    { key = "w", name = "Requests", create = "Request something", empty = "No open requests." },
-    { key = "s", name = "For sale", create = "Sell something", empty = "Nothing for sale." },
+    { key = "g", permission = "guild", name = "Guild requests", create = "New guild request",
+        empty = "The guild needs nothing right now." },
+    { key = "w", permission = "request", name = "Requests", create = "Request something", empty = "No open requests." },
+    { key = "s", permission = "sell", name = "For sale", create = "Sell something", empty = "Nothing for sale." },
 }
 local viewIndex = {}
 for index, view in ipairs(VIEWS) do viewIndex[view.key] = index end
@@ -285,7 +286,7 @@ local function CreateForm(parent, pane)
             g = form.guild:IsShown() and form.guild:GetChecked() and true or nil,
         })
         if not listing then
-            form.error:SetText("The listing could not be saved.")
+            form.error:SetText("Your rank can't post this kind of listing.")
             return
         end
         form:Hide()
@@ -315,7 +316,7 @@ local function CreateForm(parent, pane)
         self.quantity:SetText(tostring(item and item.q or 1))
         self.price:SetCopper(listing and tonumber(listing.d.pr) or 0)
         self.note:SetText(listing and listing.d.n or preset and preset.note or "")
-        self.guild:SetShown(listingType == "w" and Permissions.CanCreateRaids(ns.me))
+        self.guild:SetShown(listingType == "w" and Permissions.Can(ns.me, "guild"))
         self.guild:SetChecked(listing and listing.d.g == true or preset and preset.isGuild == true or false)
         self.error:SetText("")
         self:Show()
@@ -355,8 +356,10 @@ function ns.CreateMarketPane(parent)
         pane:Edit(pane.view == "s" and "s" or "w", nil, { isGuild = pane.view == "g" })
     end)
     pane.create:SetPoint("BOTTOMLEFT", 6, 8)
-    pane.noCreate = UI.Label(pane, "Posted by ranks that can create raids.", "GameFontDisableSmall")
+    pane.noCreate = UI.Label(pane, "", "GameFontDisableSmall")
     pane.noCreate:SetPoint("BOTTOMLEFT", 10, 13)
+    pane.noCreate:SetWidth(LIST_WIDTH - 20)
+    pane.noCreate:SetWordWrap(false)
 
     local right = CreateFrame("Frame", nil, pane)
     right:SetPoint("TOPLEFT", LIST_WIDTH + 8, 0)
@@ -412,10 +415,11 @@ function ns.CreateMarketPane(parent)
             self.detail:Load(self.listing)
         end
         self.list:SetItems(listings, search ~= "" and "Nothing found in this tab." or view.empty)
-        local canCreate = self.view ~= "g" or Permissions.CanCreateRaids(ns.me)
+        local canCreate = Permissions.Can(ns.me, view.permission)
         self.create:SetText(view.create)
         self.create:SetShown(canCreate)
         self.noCreate:SetShown(not canCreate)
+        self.noCreate:SetText("Your rank can't post here. Allowed: " .. Permissions.Describe(view.permission))
         self.detail:SetShown(not editing and self.listing ~= nil)
         if self.listing and not editing then self.detail:Refresh(self.listing) end
     end

@@ -7,13 +7,26 @@ with `## Version` in [GuildManager.toc](GuildManager/GuildManager.toc).
 
 - Market tab: replaces For sale and Requests, and adds guild requests. Each has its own inner tab.
   Claims reserve a quantity, and a fully claimed listing shows as pending until its owner marks
-  it done or releases the claim. Prices are per item, in gold, silver and copper. Ranks that
-  can create raids can post guild requests.
+  it done or releases the claim. Prices are per item, in gold, silver and copper.
+- Management tab: the guild master chooses, per rank, who can create raids, edit raid profiles,
+  record raids, post guild requests, post requests and sell items. Only officers see the tab.
+  Replaces the Permissions button.
 - The market form has a square to drop an item in. It shows the icon and lights up while you drag.
 - Professions tab: every profession with its members below, and what each can make. Search for a
   recipe to see who can make it.
-- Setup wizard: checks that syncing works, reads your recipes, and sets your spec and who can
-  create raids. It opens the first time, and from the Setup button or `/gman setup`.
+- Raid profiles button: allowed ranks edit the items new raids require and those recommended per
+  spec, for the whole guild.
+- A raid's date and time are typed in, such as "30 Dec" or "Wed" and "20:00" or "8pm". The date can
+  also be picked from a calendar.
+- Members tab: level, item level, dual spec, professions, raid attendance, attunements and dungeon
+  keys of every member with the addon. Filter by role, or by who has or lacks a key.
+- Required items: each player's own, plus totals for the whole raid. Players commit to them before
+  or after signing up, and everyone sees what is covered and who hasn't confirmed. Fuller default
+  lists for all three raids.
+- Dual spec: consumables follow the spec that fits the role you signed up for. Raid leaders see
+  which other role someone can switch to, and you are told if your other spec would get a spot.
+- Setup wizard: checks that syncing works, asks for your specs, reads your recipes, and sets what
+  each rank can do. It opens the first time, and from the Setup button or `/gman setup`.
 - After login, someone always answers, so the status shows at once whether syncing works.
 - Fixed: two posts made in the same second could, rarely, overwrite each other.
 - Not compatible with 0.3.0: the two versions ignore each other.

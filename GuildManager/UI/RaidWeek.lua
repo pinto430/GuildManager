@@ -100,7 +100,7 @@ function ns.CreateRaidWeek(parent, onOpen, onCreate)
     end
 
     function week:Refresh()
-        local canCreate = Permissions.CanCreateRaids(ns.me)
+        local canCreate = Permissions.Can(ns.me, "raid")
         local days = Raids.Week(self.anchor or ns.Now())
         self.heading:SetText(("%s - %s"):format(date("%b %d", days[1].time), date("%b %d, %Y", days[DAYS].time)))
         for index, day in ipairs(days) do

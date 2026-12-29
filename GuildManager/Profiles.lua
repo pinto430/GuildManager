@@ -11,25 +11,32 @@ local _, ns = ...
 local Profiles = {}
 ns.Profiles = Profiles
 
-local AMULET, FIRE_POTION, FROST_POTION = 16309, 13457, 13456
+-- Protection potions follow the damage the bosses deal, see docs/raids.md.
+local AMULET, REPAIR_BOT = 16309, 18232
+local FIRE = { 13457, "Greater Fire Protection Potion" }
+local FROST = { 13456, "Greater Frost Protection Potion" }
+local NATURE = { 13458, "Greater Nature Protection Potion" }
+local SHADOW = { 13459, "Greater Shadow Protection Potion" }
+local ARCANE = { 13461, "Greater Arcane Protection Potion" }
 
 -- hours: rough length, used for quantities. hyjal: the "Natural" flasks work fully there.
--- items: what everyone needs, as { itemID, name, quantity }.
+-- items: what each player brings, as { itemID, name, quantity }.
+-- shared: what the raid needs in total, no matter who brings it.
 Profiles.RAIDS = {
     {
         key = "barrow", name = "Barrow Deeps", size = 10, T = 2, H = 3, D = 5, hours = 2, hyjal = true,
-        items = { { FROST_POTION, "Greater Frost Protection Potion", 2 } },
+        items = { { FROST[1], FROST[2], 2 }, { NATURE[1], NATURE[2], 2 }, { ARCANE[1], ARCANE[2], 2 } },
+        shared = { { REPAIR_BOT, "Field Repair Bot 74A", 1 } },
     },
     {
         key = "hyjal", name = "Hyjal Summit", size = 20, T = 2, H = 5, D = 13, hours = 3, hyjal = true,
-        items = {},
+        items = { { NATURE[1], NATURE[2], 4 }, { SHADOW[1], SHADOW[2], 2 } },
+        shared = { { REPAIR_BOT, "Field Repair Bot 74A", 2 } },
     },
     {
         key = "onyxia", name = "Onyxia's Lair", size = 40, T = 3, H = 10, D = 27, hours = 1, hyjal = false,
-        items = {
-            { AMULET, "Drakefire Amulet", 1 },
-            { FIRE_POTION, "Greater Fire Protection Potion", 2 },
-        },
+        items = { { AMULET, "Drakefire Amulet", 1 }, { FIRE[1], FIRE[2], 2 } },
+        shared = { { REPAIR_BOT, "Field Repair Bot 74A", 1 } },
     },
 }
 
@@ -40,9 +47,10 @@ Profiles.CLASSES = {
     { key = "WARRIOR", name = "Warrior" },
 }
 
--- Who a required item is for.
+-- Who a required item is for. RAID is a total that anyone can bring a part of.
+Profiles.SHARED = "RAID"
 Profiles.AUDIENCES = {
-    { key = "ALL", name = "Everyone" },
+    { key = "ALL", name = "Everyone" }, { key = Profiles.SHARED, name = "Raid total" },
     { key = "T", name = "Tanks" }, { key = "H", name = "Healers" }, { key = "D", name = "Damage" },
 }
 for _, class in ipairs(Profiles.CLASSES) do
@@ -158,18 +166,28 @@ function Profiles.Spec(key)
     return key and specByKey[key]
 end
 
--- What everyone needs, as items ready for the raid form.
+-- The spec without its class, for places where a name's color already shows that.
+function Profiles.ShortName(spec)
+    for _, class in ipairs(Profiles.CLASSES) do
+        if class.key == spec.class then return (spec.name:gsub(" " .. class.name, "")) end
+    end
+end
+
+-- What a raid needs, as items ready for the raid form.
 function Profiles.RaidItems(profile)
     local items = {}
     for _, row in ipairs(profile.items) do
         table.insert(items, { i = row[1], n = row[2], q = row[3] })
     end
+    for _, row in ipairs(profile.shared) do
+        table.insert(items, { i = row[1], n = row[2], q = row[3], f = Profiles.SHARED })
+    end
     return items
 end
 
--- True if a required item applies to a spec.
+-- True if a required item applies to a spec, or to anything with a role and a class.
 function Profiles.AppliesTo(item, spec)
-    return not item.f or item.f == spec.role or item.f == spec.class
+    return not item.f or item.f == Profiles.SHARED or item.f == spec.role or item.f == spec.class
 end
 
 -- Consumables for a spec in a raid. Amounts follow from how long each effect lasts:
@@ -191,9 +209,24 @@ function Profiles.Consumables(profile, spec)
     return items
 end
 
--- The player's spec for a role: the one they last chose if it fits, else the first match.
+-- The player's dual spec, as chosen in setup: { s primary, o secondary }, spec keys or nil.
+-- The game doesn't tell which specs a player's talents amount to.
+function Profiles.OwnSpecs()
+    local guid = UnitGUID("player")
+    ns.db.members[guid] = ns.db.members[guid] or {}
+    return ns.db.members[guid]
+end
+
+-- The player's spec for a role, or their primary one if no role is given. Their dual spec
+-- goes first, then the spec they last looked at, then the first that fits.
 function Profiles.MySpec(role)
-    local chosen = Profiles.Spec(ns.db.specs[ns.me])
+    local own, chosen = Profiles.OwnSpecs(), Profiles.Spec(ns.db.specs[ns.me])
+    local primary, secondary = Profiles.Spec(own.s), Profiles.Spec(own.o)
+    if not role and primary then return primary end
+    -- With two specs for the same role, keep the one they last looked at.
+    if chosen and chosen.role == role and (chosen == primary or chosen == secondary) then return chosen end
+    if primary and primary.role == role then return primary end
+    if secondary and secondary.role == role then return secondary end
     if chosen and (not role or chosen.role == role) then return chosen end
     local fallback
     for _, spec in ipairs(Profiles.SPECS) do

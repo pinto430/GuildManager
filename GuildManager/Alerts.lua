@@ -120,7 +120,8 @@ end)
 ns.On("received", function(record, old, isLive)
     if not ns.db.alerts or record.x or record.a == ns.me then return end
     if old and not old.x then return end -- only new things, not edits
-    if record.k == "R" and not ns.Permissions.CanCreateRaids(record.a) then return end
+    if record.k == "R" and not ns.Permissions.Can(record.a, "raid") then return end
+    if record.k == "L" and not ns.Market.IsAllowed(record) then return end
     if isLive then
         local text = DescribeNew(record)
         if text then ns.Print(text) end

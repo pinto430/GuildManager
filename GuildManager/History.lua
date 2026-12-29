@@ -4,7 +4,7 @@
 -- notes every boss kill, who was in the group, and the winners of group loot. The game
 -- blocks addon messages inside raids, so the record is shared after leaving.
 --
--- Only ranks that can create raids share records. The group leader's addon goes first,
+-- Only ranks with the "Record raids" permission share records. The group leader's addon goes first,
 -- and the others stay quiet unless they saw more.
 local _, ns = ...
 
@@ -85,7 +85,7 @@ ns.On("changed", function()
     if not Permissions.IsReady() then return end -- can't check authors yet
     for _, record in ipairs(Store.List("H")) do
         local old = archive[record.id]
-        if old and old.r < record.r or not old and Permissions.CanCreateRaids(record.a) then
+        if old and old.r < record.r or not old and Permissions.Can(record.a, "history") then
             archive[record.id] = record
         end
     end
@@ -115,7 +115,7 @@ function History.List()
     local byId, all, list = {}, {}, {}
     for id, record in pairs(Archive()) do byId[id] = record end
     for _, record in ipairs(Store.List("H")) do
-        if not byId[record.id] and Permissions.CanCreateRaids(record.a) then byId[record.id] = record end
+        if not byId[record.id] and Permissions.Can(record.a, "history") then byId[record.id] = record end
     end
     for _, record in pairs(byId) do table.insert(all, record) end
     table.sort(all, IsBetter)
@@ -252,7 +252,7 @@ end
 local function Share(run)
     run.dirty = false
     if not run.isGuild or not run.bosses[1] or run.guild ~= ns.guildKey then return end
-    if not Permissions.CanCreateRaids(ns.me) then return end
+    if not Permissions.Can(ns.me, "history") then return end
 
     local old = run.id and Store.Get(run.id)
     local data = {
@@ -265,7 +265,7 @@ local function Share(run)
             if IsNotable(item) then drops = drops + 1 end
         end
         for _, record in ipairs(Store.List("H")) do
-            if record.a ~= ns.me and Permissions.CanCreateRaids(record.a) and IsSameRun(record.d, data)
+            if record.a ~= ns.me and Permissions.Can(record.a, "history") and IsSameRun(record.d, data)
                 and #record.d.b >= #data.b and #record.d.l >= drops then
                 return -- someone else's record already has all of this
             end

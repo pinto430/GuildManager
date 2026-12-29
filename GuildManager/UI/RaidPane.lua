@@ -1,7 +1,7 @@
 -- Raids tab: the list of raids, and the roster and required items of the selected one.
 local _, ns = ...
 
-local UI, Raids, Profiles, Permissions = ns.UI, ns.Raids, ns.Profiles, ns.Permissions
+local UI, Raids, Profiles, Permissions, Members = ns.UI, ns.Raids, ns.Profiles, ns.Permissions, ns.Members
 
 local LIST_WIDTH = 270
 local ROSTER, ITEMS = 1, 2
@@ -42,7 +42,12 @@ local function CreateRosterRow(pane)
         row.icon:SetSize(18, 18)
         row.icon:SetPoint("LEFT", 4, 0)
         row.name = UI.Label(row, "", "GameFontHighlightSmall")
-        row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+        -- The role they could switch to with their dual spec.
+        row.other = row:CreateTexture(nil, "ARTWORK")
+        row.other:SetSize(12, 12)
+        row.other:SetPoint("LEFT", row.icon, "RIGHT", 2, 0)
+        row.other:SetAlpha(0.7)
+        row.name:SetPoint("LEFT", row.icon, "RIGHT", 20, 0)
         row.name:SetWidth(120)
         row.name:SetWordWrap(false)
         row.status = UI.Label(row, "", "GameFontHighlightSmall")
@@ -65,11 +70,22 @@ local function CreateRosterRow(pane)
         row.note:SetPoint("LEFT", row.status, "RIGHT", 4, 0)
         row.note:SetWordWrap(false)
         row:SetScript("OnEnter", function()
-            local note = row.item.signup and row.item.signup.d.n
-            if not note or note == "" then return end
+            local entry = row.item
+            if entry.heading then return end
+            local signup = entry.signup.d
+            local spec, other = Members.SpecsFor(entry.name, signup.ro)
             GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-            GameTooltip:SetText(row.item.name)
-            GameTooltip:AddLine(note, 1, 1, 1, true)
+            GameTooltip:SetText(entry.name)
+            GameTooltip:AddLine(("%s: %s"):format(Raids.Role(signup.ro).name,
+                spec and Profiles.ShortName(spec) or "no spec shared for this role"), 1, 1, 1)
+            if other then
+                GameTooltip:AddLine(("Can switch to %s: %s"):format(Raids.Role(other.role).name:lower(),
+                    Profiles.ShortName(other)), 1, 1, 1)
+            end
+            for _, item in ipairs(signup.b or {}) do
+                GameTooltip:AddLine(("Brings %s x%d"):format(UI.ItemName(item), item.q), 1, 1, 1)
+            end
+            if signup.n ~= "" then GameTooltip:AddLine(signup.n, 1, 0.82, 0, true) end
             GameTooltip:Show()
         end)
         row:SetScript("OnLeave", GameTooltip_Hide)
@@ -104,6 +120,7 @@ local function UpdateRosterRow(pane)
     return function(row, entry)
         row.icon:SetShown(not entry.heading)
         if entry.heading then
+            row.other:Hide()
             row.name:SetText("|cffffd100" .. entry.heading .. "|r")
             row.status:SetText("")
             row.note:SetText("")
@@ -113,6 +130,9 @@ local function UpdateRosterRow(pane)
         end
         local signup = entry.signup.d
         row.icon:SetAtlas(Raids.Role(signup.ro).atlas)
+        local _, other = Members.SpecsFor(entry.name, signup.ro)
+        row.other:SetShown(other ~= nil)
+        if other then row.other:SetAtlas(Raids.Role(other.role).atlas) end
         row.name:SetText(UI.PlayerName(entry.name, signup.c))
         row.status:SetText(DescribeStatus(entry))
         row.note:SetText(signup.n)
@@ -125,55 +145,139 @@ local function UpdateRosterRow(pane)
     end
 end
 
+-- What we bring: from our sign-up, or chosen beforehand and sent with it.
+local function MyItems(pane)
+    local signup = Raids.CanCommit(pane.raid)
+    if signup then return signup.d.b end
+    return pane.draft
+end
+
+local function SetAmount(pane, item, quantity)
+    if Raids.CanCommit(pane.raid) then
+        Raids.Commit(pane.raid, item, quantity)
+    else
+        pane.draft = Raids.WithAmount(pane.draft, item, quantity)
+        pane:Refresh()
+    end
+end
+
+local function ShowNeedTooltip(row)
+    local item = row.item
+    if item.heading then return end
+    if item.i then
+        UI.ShowItemTooltip(row, item)
+    else
+        GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+        GameTooltip:SetText(item.n)
+    end
+    local commitments = row.commitments
+    if commitments and commitments.people[1] then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Brought by")
+        for _, person in ipairs(commitments.people) do
+            local entry = person.entry
+            GameTooltip:AddLine(UI.PlayerName(entry.name, entry.signup.d.c)
+                .. (commitments.isShared and " x" .. person.quantity or "")
+                .. (entry.place ~= "going" and (" |cff888888(%s)|r"):format(PLACE_HEADINGS[entry.place]) or ""),
+                1, 1, 1)
+        end
+    end
+    if commitments and commitments.missing[1] then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Not confirmed yet")
+        GameTooltip:AddLine(table.concat(commitments.missing, ", "), 1, 1, 1, true)
+    end
+    GameTooltip:Show()
+end
+
 local function CreateNeedRow(pane)
     return function(row)
         row.icon = row:CreateTexture(nil, "ARTWORK")
-        row.icon:SetSize(24, 24)
+        row.icon:SetSize(26, 26)
         row.icon:SetPoint("LEFT", 6, 0)
         -- The leader asks on behalf of the raid, everyone else for themselves.
-        row.request = UI.Button(row, "Ask guild", 80, function()
+        row.request = UI.Button(row, "Ask guild", 76, function()
             local item, raid = row.item, pane.raid
             ns.OpenRequestForm({
                 item = { i = item.i, n = item.n, q = math.max(1, row.missing) },
-                note = "For " .. raid.d.t, isGuild = Raids.IsMine(raid),
+                note = "For " .. raid.d.t, isGuild = Raids.IsMine(raid) and Permissions.Can(ns.me, "guild"),
             })
         end)
         row.request:SetPoint("RIGHT", -4, 0)
-        row.have = UI.Label(row, "", "GameFontHighlightSmall")
-        row.have:SetPoint("RIGHT", row.request, "LEFT", -8, 0)
-        row.have:SetWidth(120)
+        row.commit = UI.Button(row, "", 84, function()
+            local item, raid = row.item, pane.raid
+            local mine = Raids.Amount(MyItems(pane), item)
+            if mine > 0 then
+                SetAmount(pane, item, 0)
+            elseif item.f ~= Profiles.SHARED or item.q == 1 then
+                SetAmount(pane, item, item.q)
+            else
+                UI.AskNumber(("How many %s will you bring? Still needed: %d."):format(item.n, row.missing),
+                    function(number)
+                        if pane.raid and pane.raid.id == raid.id then SetAmount(pane, item, number) end
+                    end)
+            end
+        end)
+        row.commit:SetPoint("RIGHT", row.request, "LEFT", -4, 0)
         row.name = UI.Label(row, "", "GameFontHighlight")
-        row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
-        row.name:SetPoint("RIGHT", row.have, "LEFT", -6, 0)
+        row.name:SetPoint("TOPLEFT", 40, -5)
+        row.name:SetPoint("TOPRIGHT", -174, -5)
         row.name:SetWordWrap(false)
-        row:SetScript("OnEnter", function() UI.ShowItemTooltip(row, row.item) end)
+        row.have = UI.Label(row, "", "GameFontHighlightSmall")
+        row.have:SetPoint("TOPLEFT", 40, -22)
+        row.have:SetPoint("TOPRIGHT", -174, -22)
+        row.have:SetWordWrap(false)
+        row:SetScript("OnEnter", ShowNeedTooltip)
         row:SetScript("OnLeave", GameTooltip_Hide)
     end
+end
+
+-- "2 of 5 committed", in green when complete.
+local function CommitText(commitments, mine)
+    local text = ("%s%d of %d%s|r"):format(commitments.done >= commitments.needed and "|cff40ff40" or "|cffffd100",
+        commitments.done, commitments.needed, commitments.isShared and " committed" or " players bring theirs")
+    if commitments.isShared and mine > 0 then text = text .. (", you bring %d"):format(mine) end
+    return text
 end
 
 local function UpdateNeedRow(pane)
     return function(row, item)
         -- Section headings share the list with items.
         row.icon:SetShown(not item.heading)
+        row.commitments = nil
         if item.heading then
             row.name:SetText("|cffffd100" .. item.heading .. "|r")
-            row.have:SetText("")
+            row.have:SetText(item.note or "")
             row.request:Hide()
+            row.commit:Hide()
             return
         end
         row.icon:SetTexture(UI.ItemIcon(item))
         row.name:SetText(("%s x%d"):format(UI.ItemName(item), item.q))
-        if not item.i then
-            -- Typed by hand, so there's no item to count.
-            row.missing = item.q
-            row.have:SetText("|cff888888Check yourself|r")
+        local count = item.i and C_Item.GetItemCount(item.i, true)
+        local text
+        if item.f == Profiles.SHARED then
+            text = count and ("You have %d"):format(count)
+        elseif count then
+            text = ("%sYou have %d / %d|r"):format(count >= item.q and "|cff40ff40" or "|cffff4040", count, item.q)
         else
-            local count = C_Item.GetItemCount(item.i, true)
-            row.missing = math.max(0, item.q - count)
-            row.have:SetText(("%sYou have %d / %d|r"):format(
-                row.missing == 0 and "|cff40ff40" or "|cffff4040", count, item.q))
+            text = "|cff888888Check yourself|r" -- typed by hand, so there's no item to count
         end
-        row.request:SetShown(row.missing > 0 or Raids.IsMine(pane.raid))
+        row.missing = math.max(0, item.q - (count or 0))
+        row.commit:SetShown(not item.isRecommended)
+        if not item.isRecommended then
+            local mine = Raids.Amount(MyItems(pane), item)
+            row.commitments = Raids.Commitments(pane.roster, item)
+            text = (text and text .. "   " or "") .. CommitText(row.commitments, mine)
+            if row.commitments.isShared then
+                row.missing = math.max(0, row.commitments.needed - row.commitments.done)
+            end
+            row.commit:SetText(mine > 0 and "Undo" or "I'll bring it")
+        end
+        row.have:SetText(text)
+        local canAsk = Permissions.Can(ns.me, "request")
+            or Raids.IsMine(pane.raid) and Permissions.Can(ns.me, "guild")
+        row.request:SetShown(canAsk and (row.missing > 0 or Raids.IsMine(pane.raid)))
     end
 end
 
@@ -196,18 +300,28 @@ local function SpecOptions()
 end
 
 -- What a spec should bring: the leader's required items, then the class list.
-local function ItemsFor(raid, spec)
-    local rows = {}
-    for _, item in ipairs(raid.d.c) do
-        if Profiles.AppliesTo(item, spec) then
-            if not rows[1] then table.insert(rows, { heading = "Required for this raid" }) end
-            table.insert(rows, item)
+local function ItemsFor(pane, spec)
+    local raid, rows = pane.raid, {}
+    local function AddSection(title, note, isShared)
+        local isEmpty = true
+        for _, item in ipairs(raid.d.c) do
+            if (item.f == Profiles.SHARED) == isShared and Profiles.AppliesTo(item, spec) then
+                if isEmpty then table.insert(rows, { heading = title, note = note }) end
+                isEmpty = false
+                table.insert(rows, item)
+            end
         end
     end
+    local when = Raids.CanCommit(raid) and "" or " Your choices are sent when you sign up."
+    AddSection("Bring your own", "Each player needs these." .. when, false)
+    AddSection("For the whole raid", "Anyone can bring some of these." .. when, true)
     local profile = Profiles.Raid(raid.d.pf)
     if profile then
-        table.insert(rows, { heading = "Recommended for " .. spec.name })
-        for _, item in ipairs(Profiles.Consumables(profile, spec)) do table.insert(rows, item) end
+        table.insert(rows, { heading = "Recommended for " .. spec.name, note = "Not required." })
+        for _, item in ipairs(ns.RaidProfiles.Recommended(profile.key, spec.key)) do
+            item.isRecommended = true
+            table.insert(rows, item)
+        end
     end
     return rows
 end
@@ -229,7 +343,8 @@ local function CreateSignupBar(detail, pane)
     local function Answer(status)
         return function()
             bar.note:ClearFocus()
-            Raids.SignUp(pane.raid, bar.role.value, status, bar.note:GetText())
+            local brings = not Raids.CanCommit(pane.raid) and pane.draft or nil
+            Raids.SignUp(pane.raid, bar.role.value, status, bar.note:GetText(), brings)
         end
     end
     bar.yes = UI.Button(bar, "Sign up", 80, Answer("y"))
@@ -247,6 +362,7 @@ local function CreateSignupBar(detail, pane)
 
     -- Only when another raid is selected, so a refresh never overwrites typing.
     function bar:Load(raid)
+        pane.draft = nil
         local signup = Raids.MySignup(raid)
         self.role:SetValue(signup and signup.d.ro or Profiles.MySpec().role)
         self.note:SetText(signup and signup.d.n or "")
@@ -313,16 +429,16 @@ local function CreateDetail(parent, pane)
     detail.roster = UI.List(body, 24, CreateRosterRow(pane), UpdateRosterRow(pane))
     detail.roster:SetPoint("TOPLEFT", 4, -4)
     detail.roster:SetPoint("BOTTOMRIGHT", -4, 4)
-    detail.items = UI.List(body, 32, CreateNeedRow(pane), UpdateNeedRow(pane))
+    detail.items = UI.List(body, 38, CreateNeedRow(pane), UpdateNeedRow(pane))
     detail.items:SetAllPoints(detail.roster)
     detail.spec = UI.Dropdown(detail, 170, SpecOptions(), function(key)
         Profiles.RememberSpec(key)
-        detail:RefreshItems(pane.raid)
+        detail:RefreshItems()
     end)
     detail.spec:SetPoint("BOTTOMRIGHT", body, "TOPRIGHT", -2, 2)
 
-    function detail:RefreshItems(raid)
-        self.items:SetItems(ItemsFor(raid, Profiles.Spec(self.spec.value)), "Nothing is required for this raid.")
+    function detail:RefreshItems()
+        self.items:SetItems(ItemsFor(pane, Profiles.Spec(self.spec.value)), "Nothing is required for this raid.")
     end
 
     -- Only when another raid is selected, or our own role changes.
@@ -348,18 +464,24 @@ local function CreateDetail(parent, pane)
         if entry and entry.place == "standby" then
             text = ("|cffff8040You are standby #%d (%s).|r"):format(entry.queue, Raids.Role(entry.signup.d.ro).name)
         elseif entry and entry.place == "going" then
-            text = "|cff40ff40You have a spot.|r"
+            local open = Raids.Uncommitted(raid)
+            text = "|cff40ff40You have a spot.|r" .. (open > 0
+                and (" |cffffd100%d item%s to confirm.|r"):format(open, open == 1 and "" or "s") or "")
         elseif not entry then
             local role = self.signup.role.value
-            local slot = Raids.Slots(raid)[role]
-            if slot.wanted > 0 and slot.open == 0 then
-                text = Raids.Role(role).name .. " is full. Sign up to join the standby line."
+            local slots = Raids.Slots(raid)
+            if slots[role].wanted > 0 and slots[role].open == 0 then
+                local _, other = Members.SpecsFor(ns.me, role)
+                text = Raids.Role(role).name .. " is full. " .. (other and slots[other.role].open > 0
+                    and ("Your %s spec would get a spot."):format(Profiles.ShortName(other))
+                    or "Sign up to join the standby line.")
             end
         end
         self.place:SetText(text)
     end
 
     function detail:Refresh(raid)
+        pane.roster = Raids.Roster(raid)
         local mine = Raids.IsMine(raid)
         self.title:SetText(raid.d.t)
         self.time:SetText(ns.FormatRaidTime(raid.d.s))
@@ -375,11 +497,11 @@ local function CreateDetail(parent, pane)
         self.slots:SetText(table.concat(parts, "    "))
         for _, button in ipairs({ self.edit, self.invite, self.cancel }) do button:SetShown(mine) end
         self.whisper:SetShown(not mine)
-        self.roster:SetItems(WithHeadings(Raids.Roster(raid)), "Nobody has answered yet.")
+        self.roster:SetItems(WithHeadings(pane.roster), "Nobody has answered yet.")
 
         local signup = Raids.MySignup(raid)
         if signup and signup.d.ro ~= self.specRole then self:LoadSpec(raid) end
-        self:RefreshItems(raid)
+        self:RefreshItems()
         self.signup.withdraw:SetShown(signup ~= nil)
         self.signup.yes:SetText(signup and signup.d.st == "y" and "Update" or "Sign up")
         self:RefreshPlace(raid)
@@ -420,16 +542,16 @@ function ns.CreateRaidPane(parent)
     pane.list:SetPoint("TOPLEFT", 4, -4)
     pane.list:SetPoint("BOTTOMLEFT", 4, 34)
     pane.list:SetWidth(LIST_WIDTH)
-    local permissions = UI.Button(listView, "Permissions", 100, function()
+    pane.create = UI.Button(listView, "New raid", 120, function() pane:Edit(nil) end)
+    pane.create:SetPoint("BOTTOMLEFT", 6, 8)
+    pane.noCreate = UI.Label(listView, "Your rank can't create raids", "GameFontDisableSmall")
+    pane.noCreate:SetPoint("BOTTOMLEFT", 10, 13)
+    pane.profileButton = UI.Button(listView, "Raid profiles", 100, function()
         pane.form:Hide()
-        pane.permissions:Show()
+        pane.profiles:Open()
         pane:Refresh()
     end)
-    permissions:SetPoint("BOTTOMLEFT", 6, 8)
-    pane.create = UI.Button(listView, "New raid", 120, function() pane:Edit(nil) end)
-    pane.create:SetPoint("LEFT", permissions, "RIGHT", 4, 0)
-    pane.noCreate = UI.Label(listView, "Your rank can't create raids", "GameFontDisableSmall")
-    pane.noCreate:SetPoint("LEFT", permissions, "RIGHT", 8, 0)
+    pane.profileButton:SetPoint("BOTTOMLEFT", LIST_WIDTH - 98, 8)
 
     local right = CreateFrame("Frame", nil, listView)
     right:SetPoint("TOPLEFT", LIST_WIDTH + 8, 0)
@@ -445,18 +567,18 @@ function ns.CreateRaidPane(parent)
         end
     end)
     pane.form:SetAllPoints()
-    pane.permissions = ns.CreatePermissionPane(right, function()
-        pane.permissions:Hide()
+    pane.profiles = ns.CreateProfilePane(right, SpecOptions(), function()
+        pane.profiles:Hide()
         pane:Refresh()
     end)
-    pane.permissions:SetAllPoints()
+    pane.profiles:SetAllPoints()
     pane.hint = UI.Label(right, "Choose a raid on the left, or create one.", "GameFontDisable")
     pane.hint:SetPoint("CENTER")
 
     function pane:Select(raidID)
         self.selectedID = raidID
         self.form:Hide()
-        self.permissions:Hide()
+        self.profiles:Hide()
         local raid = ns.Store.Get(raidID)
         if raid then
             self.detail.signup:Load(raid)
@@ -466,7 +588,7 @@ function ns.CreateRaidPane(parent)
     end
 
     function pane:Edit(raid, day)
-        self.permissions:Hide()
+        self.profiles:Hide()
         self.form:Open(raid, day)
         self:Refresh()
     end
@@ -493,18 +615,18 @@ function ns.CreateRaidPane(parent)
         for _, raid in ipairs(raids) do
             if raid.id == self.selectedID then self.raid = raid end
         end
-        local editing = self.form:IsShown() or self.permissions:IsShown()
+        local editing = self.form:IsShown() or self.profiles:IsShown()
         if not self.raid and raids[1] and not editing then
             self.selectedID = raids[1].id
             self.raid = raids[1]
             self.detail.signup:Load(self.raid)
             self.detail:LoadSpec(self.raid)
         end
-        local canCreate = Permissions.CanCreateRaids(ns.me)
+        local canCreate = Permissions.Can(ns.me, "raid")
         self.create:SetShown(canCreate)
         self.noCreate:SetShown(not canCreate)
-        if self.permissions:IsShown() then self.permissions:Refresh() end
-        self.list:SetItems(raids, "No raids planned. " .. Permissions.Describe())
+        self.profileButton:SetShown(Permissions.Can(ns.me, "profile"))
+        self.list:SetItems(raids, "No raids planned. Raids are created by: " .. Permissions.Describe("raid"))
         self.detail:SetShown(not editing and self.raid ~= nil)
         self.hint:SetShown(not editing and not self.raid)
         if self.raid and not editing then

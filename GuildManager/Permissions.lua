@@ -1,8 +1,8 @@
--- Which guild ranks can create raids.
+-- What each guild rank may do.
 --
--- The guild master's choice is a shared record. Every member's addon checks each raid's
--- author against the guild roster, so a raid from someone without permission stays hidden
--- even if they changed their own copy of the addon.
+-- The guild master's choice is a shared record. Every member's addon checks the author of
+-- each post against the guild roster, so a post from someone without permission stays
+-- hidden even if they changed their own copy of the addon.
 -- Ranks are numbered as in the game's guild settings: 1 is the guild master.
 local _, ns = ...
 
@@ -13,25 +13,44 @@ local Store = ns.Store
 
 local GUILD_MASTER = 1
 local MAX_RANKS = 10
-local DEFAULT_RANKS = { [2] = true } -- until the guild master chooses
--- Ranks that can always create raids, by name: lower case, with - for spaces.
+-- Ranks that can always do everything, by name: lower case, with - for spaces.
 local ALWAYS_ALLOWED = { ["fire-rabbit"] = true }
 local LIFETIME = 365 * ns.DAY
 local RENEW_BELOW = 300 * ns.DAY
+
+-- short is the permission's name in the shared record. Until the guild master chooses,
+-- everyone has those marked isOpen, and the rank below the guild master has the others.
+Permissions.LIST = {
+    { key = "raid", short = "cr", name = "Create raids", help = "Plan raids and confirm who comes." },
+    { key = "profile", short = "cp", name = "Raid profiles",
+        help = "Edit the required and recommended items each raid starts with." },
+    { key = "history", short = "ch", name = "Record raids",
+        help = "Their addon records bosses, members and loot of guild raids for the History tab." },
+    { key = "guild", short = "cg", name = "Guild requests",
+        help = "Ask for items the whole guild benefits from, such as flasks for a raid." },
+    { key = "request", short = "cw", name = "Requests", isOpen = true, help = "Ask for items for themselves." },
+    { key = "sell", short = "cs", name = "Sell items", isOpen = true, help = "Offer items for sale." },
+}
 
 local ranks = {} -- [name] = rank number
 local online = {} -- [name] = true
 local isComplete = false -- true once every member is known, ourselves included
 
--- Settings contents: cr list of ranks that can create raids.
+-- Settings contents: for each permission's short name, the list of ranks that have it.
 Store.DefineKind("G", false, function(data)
-    if type(data.cr) ~= "table" then return nil end
-    local clean, seen = { cr = {} }, {}
-    for index = 1, MAX_RANKS do
-        local rank = ns.CleanInteger(data.cr[index], 1, MAX_RANKS)
-        if rank and rank ~= GUILD_MASTER and not seen[rank] then
-            seen[rank] = true
-            table.insert(clean.cr, rank)
+    local clean = {}
+    for _, permission in ipairs(Permissions.LIST) do
+        local list, seen = data[permission.short], {}
+        if type(list) == "table" then
+            local kept = {}
+            for index = 1, MAX_RANKS do
+                local rank = ns.CleanInteger(list[index], 1, MAX_RANKS)
+                if rank and rank ~= GUILD_MASTER and not seen[rank] then
+                    seen[rank] = true
+                    table.insert(kept, rank)
+                end
+            end
+            clean[permission.short] = kept
         end
     end
     return clean
@@ -65,21 +84,29 @@ local function CurrentSettings()
     return newest
 end
 
--- [rank] = true, as chosen by the guild master. Ranks that are always allowed aren't listed.
-function Permissions.AllowedRanks()
-    local settings = CurrentSettings()
-    if not settings then return DEFAULT_RANKS end
-    local allowed = {}
-    for _, rank in ipairs(settings.d.cr) do allowed[rank] = true end
+-- [key][rank] = true, as chosen by the guild master, or the defaults. Ranks that are
+-- always allowed aren't necessarily listed.
+local function AllowedRanks()
+    local settings, allowed = CurrentSettings(), {}
+    for _, permission in ipairs(Permissions.LIST) do
+        local set, list = {}, settings and settings.d[permission.short]
+        if list then
+            for _, rank in ipairs(list) do set[rank] = true end
+        else
+            for rank = 2, permission.isOpen and MAX_RANKS or 2 do set[rank] = true end
+        end
+        allowed[permission.key] = set
+    end
     return allowed
 end
 
-function Permissions.CanCreateRaids(name)
+-- key is one of those in Permissions.LIST.
+function Permissions.Can(name, key)
     local rank = RankOf(name)
     -- While the roster is still loading, don't hide anything. After that, an unknown
     -- name is someone who left the guild.
     if not rank then return not isComplete end
-    return IsAlwaysAllowed(rank) or Permissions.AllowedRanks()[rank] == true
+    return IsAlwaysAllowed(rank) or AllowedRanks()[key][rank] == true
 end
 
 -- True once the guild roster is loaded, so a rank check is a real answer.
@@ -100,43 +127,56 @@ function Permissions.CanEdit()
     return MyRank() == GUILD_MASTER
 end
 
-local function Save(allowed)
-    local list = {}
-    for rank = 2, MAX_RANKS do
-        if allowed[rank] then table.insert(list, rank) end
-    end
-    return Store.Put("G", ns.me .. "/settings", nil, { cr = list }, ns.Now() + LIFETIME)
+-- The Management tab is only for officers, as set in the game's guild settings, and ranks
+-- that can always do everything.
+function Permissions.SeesManagement()
+    local rank = MyRank()
+    return rank ~= nil and (IsAlwaysAllowed(rank) or C_GuildInfo.IsGuildOfficer())
 end
 
-function Permissions.SetRank(rank, isAllowed)
+local function Save(allowed)
+    local data = {}
+    for _, permission in ipairs(Permissions.LIST) do
+        local list = {}
+        for rank = 2, MAX_RANKS do
+            if allowed[permission.key][rank] then table.insert(list, rank) end
+        end
+        data[permission.short] = list
+    end
+    return Store.Put("G", ns.me .. "/settings", nil, data, ns.Now() + LIFETIME)
+end
+
+function Permissions.SetRank(rank, key, isAllowed)
     if not Permissions.CanEdit() then return end
-    local allowed = {}
-    for other in pairs(Permissions.AllowedRanks()) do allowed[other] = true end
-    allowed[rank] = isAllowed or nil
+    local allowed = AllowedRanks()
+    allowed[key][rank] = isAllowed or nil
     Save(allowed)
 end
 
--- List of { rank, name, allowed, locked }. Locked ranks are always allowed.
+-- List of { rank, name, locked, can = { [key] = true or false } }. Locked ranks can
+-- always do everything.
 function Permissions.Ranks()
-    local list, allowed = {}, Permissions.AllowedRanks()
+    local list, allowed = {}, AllowedRanks()
     for rank = 1, math.min(GuildControlGetNumRanks() or 0, MAX_RANKS) do
-        local locked = IsAlwaysAllowed(rank)
-        table.insert(list, {
-            rank = rank,
-            locked = locked,
+        local entry = {
+            rank = rank, locked = IsAlwaysAllowed(rank), can = {},
             name = GuildControlGetRankName(rank) or ("Rank " .. rank),
-            allowed = locked or allowed[rank] == true,
-        })
+        }
+        for _, permission in ipairs(Permissions.LIST) do
+            entry.can[permission.key] = entry.locked or allowed[permission.key][rank] == true
+        end
+        table.insert(list, entry)
     end
     return list
 end
 
-function Permissions.Describe()
+-- The names of the ranks that have a permission, such as "Guild Master, Officer".
+function Permissions.Describe(key)
     local names = {}
     for _, entry in ipairs(Permissions.Ranks()) do
-        if entry.allowed then table.insert(names, entry.name) end
+        if entry.can[key] then table.insert(names, entry.name) end
     end
-    return names[1] and "Raids are created by: " .. table.concat(names, ", ") or ""
+    return table.concat(names, ", ")
 end
 
 function Permissions.Reset()
@@ -164,14 +204,18 @@ function Permissions.UpdateRoster()
     -- Keep the guild master's settings from expiring.
     local settings = Permissions.CanEdit() and Store.Get(ns.me .. "/settings")
     if settings and not settings.x and settings.e < ns.Now() + RENEW_BELOW then
-        Save(Permissions.AllowedRanks())
+        Save(AllowedRanks())
     end
     ns.Fire("changed")
 end
 
--- A raid from someone without permission may mean they were just promoted.
+-- A post from someone without permission may mean they were just promoted.
 ns.On("received", function(record)
-    if record.k == "R" and not record.x and not Permissions.CanCreateRaids(record.a) then
+    if record.x then return end
+    local isRefused = record.k == "R" and not Permissions.Can(record.a, "raid")
+        or record.k == "F" and not Permissions.Can(record.a, "profile")
+        or record.k == "L" and not ns.Market.IsAllowed(record)
+    if isRefused then
         C_GuildInfo.GuildRoster()
     end
 end)

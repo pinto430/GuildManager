@@ -4,17 +4,23 @@ The defaults are in [Profiles.lua](../GuildManager/Profiles.lua). Checked Decemb
 
 ## Raids
 
-| Raid | Players | Tanks / healers / damage | Required from everyone |
-|---|---|---|---|
-| Barrow Deeps | 10 | 2 / 3 / 5 | 2 Greater Frost Protection Potion |
-| Hyjal Summit | 20 | 2 / 5 / 13 | - |
-| Onyxia's Lair | 40 | 3 / 10 / 27 | Drakefire Amulet, 2 Greater Fire Protection Potion |
+| Raid | Players | Tanks / healers / damage | Each player | Raid total |
+|---|---|---|---|---|
+| Barrow Deeps | 10 | 2 / 3 / 5 | 2 each of Greater Frost, Nature and Arcane Protection Potion | 1 Field Repair Bot 74A |
+| Hyjal Summit | 20 | 2 / 5 / 13 | 4 Greater Nature and 2 Greater Shadow Protection Potion | 2 Field Repair Bot 74A |
+| Onyxia's Lair | 40 | 3 / 10 / 27 | Drakefire Amulet, 2 Greater Fire Protection Potion | 1 Field Repair Bot 74A |
 
 - **Raids and sizes** are official. All three opened December 9, 2026.
 - **Spots are starting points.** Blizzard recommends no numbers. Community guides suggest 1-2
   tanks and 2-3 healers for Barrow Deeps, 1-2 and 4-5 for Hyjal Summit, and 2-3 and 8-12 for
   Onyxia. The defaults use the safer end for the two new raids.
-- **Frost potions** help against Chillhowl in Barrow Deeps. They are a suggestion.
+- **Protection potions** match the damage named in Warcraft Tavern's boss guides. Only the fire
+  potion for Onyxia is recommended by a guide; the rest, and all amounts, are our suggestion.
+  Not every boss guide was checked.
+  - Barrow Deeps: Frost (Well of Sorrow), Nature (Khalith), Arcane (Amethrax)
+  - Hyjal Summit: Nature (Bandalar, Ancient of Decay, Old Gloomlurker, Gharalis), Shadow
+    (Gharalis, Basaltus)
+- **Repair bots** are our suggestion too.
 - **The Drakefire Amulet** is required to enter Onyxia's Lair.
 
 ## Class lists
@@ -26,6 +32,19 @@ Each of the 28 specs has a flask, elixirs, food, a weapon oil or stone, and poti
 - **Amounts are our own estimate,** based on how long each effect lasts and a raid of 2 hours
   (Barrow Deeps), 3 hours (Hyjal Summit) or 1 hour (Onyxia).
 - Rogue poisons, shaman weapon imbues and cheaper alternatives are not listed.
+
+## The guild's own lists
+
+These defaults are only a start. Ranks with the "Raid profiles" permission can replace the
+required items of a raid, and the recommended ones per spec. Each editor has their own record
+with the whole profile of a raid; the newest by someone with permission counts. Lists nobody
+changed keep following Profiles.lua.
+
+## Commitments
+
+What someone brings is part of their sign-up. An item per player counts players, a raid total
+counts items. Only players with a spot count; those on standby are listed but don't. Answering
+"Can't come" clears it.
 
 ## Who gets a spot
 

@@ -1,10 +1,10 @@
--- Main window: tabs for raids, the market and professions, with the sync status below.
+-- Main window: tabs for raids, the market, professions, members and management, with the sync status below.
 local _, ns = ...
 
 local UI = ns.UI
 
 local WIDTH, HEIGHT = 800, 590
-local RAIDS, MARKET, PROFESSIONS = 1, 2, 3
+local RAIDS, MARKET, PROFESSIONS, MEMBERS, MANAGEMENT = 1, 2, 3, 4, 5
 
 local window
 local refreshPending = false
@@ -19,6 +19,9 @@ end
 
 local function Refresh()
     if not window or not window:IsShown() then return end
+    local seesManagement = ns.Permissions.SeesManagement()
+    window.managementTab:SetShown(seesManagement)
+    if not seesManagement and window.selectedTab == MANAGEMENT then PanelTemplates_SetTab(window, RAIDS) end
     local ready = ns.Store.IsOpen()
     window.noGuild:SetShown(not ready)
     for index, pane in ipairs(window.panes) do
@@ -66,6 +69,8 @@ local function CreateWindow()
         [RAIDS] = ns.CreateRaidPane(frame),
         [MARKET] = ns.CreateMarketPane(frame),
         [PROFESSIONS] = ns.CreateProfessionPane(frame),
+        [MEMBERS] = ns.CreateMemberPane(frame),
+        [MANAGEMENT] = ns.CreateManagementPane(frame),
     }
     for _, pane in ipairs(frame.panes) do
         pane:SetAllPoints(frame.Inset)
@@ -79,10 +84,12 @@ local function CreateWindow()
     frame.noGuild = UI.Label(frame, "Join a guild to plan raids and trade with its members.", "GameFontDisable")
     frame.noGuild:SetPoint("CENTER")
 
-    local tabs = UI.Tabs(frame, { "Raids", "Market", "Professions" }, "PanelTabButtonTemplate", function()
+    local names = { "Raids", "Market", "Professions", "Members", "Management" }
+    local tabs = UI.Tabs(frame, names, "PanelTabButtonTemplate", function()
         setupOpen = false
         Refresh()
     end)
+    frame.managementTab = tabs[MANAGEMENT] -- the last one, so hiding it leaves no gap
     tabs[1]:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 12, 2)
 
     local settings = UI.Button(frame, "Settings", 80, function() ns.OpenSettings() end)
@@ -130,8 +137,10 @@ function ns.ToggleWindow()
     frame:SetShown(not frame:IsShown())
 end
 
-function ns.OpenSetup()
+-- step: "character" to open that step, or nil for where it was left.
+function ns.OpenSetup(step)
     local frame = GetWindow()
+    if step then frame.setup:GoTo(step) end
     setupOpen = true
     frame:Show()
     Refresh()

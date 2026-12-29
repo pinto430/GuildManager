@@ -329,20 +329,20 @@ Test("only allowed ranks can create raids, whatever their own addon says", funct
 
     -- A modified addon that skips its own check.
     local Permissions = member.ns.Permissions
-    local original = Permissions.CanCreateRaids
-    Permissions.CanCreateRaids = function() return true end
+    local original = Permissions.Can
+    Permissions.Can = function() return true end
     PlanRaid(member, "Sneaky")
-    Permissions.CanCreateRaids = original
+    Permissions.Can = original
     world.Run(5)
     Equal(#officer.ns.Raids.List(), 1, "raids others see")
 
-    member.ns.Permissions.SetRank(3, true)
-    officer.ns.Permissions.SetRank(3, true)
+    member.ns.Permissions.SetRank(3, "raid", true)
+    officer.ns.Permissions.SetRank(3, "raid", true)
     world.Run(5)
-    Equal(Permissions.CanCreateRaids("Mia Member"), false, "only the guild master can change it")
+    Equal(Permissions.Can("Mia Member", "raid"), false, "only the guild master can change it")
 
-    master.ns.Permissions.SetRank(3, true)
-    master.ns.Permissions.SetRank(2, false)
+    master.ns.Permissions.SetRank(3, "raid", true)
+    master.ns.Permissions.SetRank(2, "raid", false)
     world.Run(5)
     Equal(#master.ns.Raids.List(), 1, "raids after the change")
     Equal(master.ns.Raids.List()[1].d.t, "Sneaky", "the member's raid now counts")
@@ -362,7 +362,7 @@ Test("the Fire-Rabbit rank can always create raids", function()
         local master = world.Join("Gina Master", { rank = 1 })
         local rabbit = world.Join("Rory Rabbit", { rank = 4 })
         world.Run(20)
-        master.ns.Permissions.SetRank(4, false)
+        master.ns.Permissions.SetRank(4, "raid", false)
         world.Run(5)
         assert(PlanRaid(rabbit, "Allowed"), rankName)
         world.Run(5)
@@ -371,20 +371,55 @@ Test("the Fire-Rabbit rank can always create raids", function()
     end
 end)
 
+Test("each permission works alone, and hidden listings return with it", function()
+    local world = wow.NewWorld()
+    local master, member = world.Join("Gina Master", { rank = 1 }), world.Join("Mia Member", { rank = 3 })
+    world.Run(20)
+    local function Post(listingType, isGuild)
+        world.Run(2)
+        return member.ns.Market.Save(nil, { ty = listingType, it = { n = "Flask", q = 1 }, pr = 0, n = "", g = isGuild })
+    end
+    local function Seen()
+        world.Run(3)
+        local board = master.ns.Market.Board()
+        return #board.g .. #board.w .. #board.s
+    end
+    assert(Post("s") and Post("w"), "anyone can by default")
+    Equal(Post("w", true).d.g, nil, "but not for the guild")
+    Equal(Seen(), "021", "default")
+
+    local SetRank = master.ns.Permissions.SetRank
+    SetRank(3, "request", false)
+    Equal(Seen(), "001", "requests hidden")
+    Equal(Post("w"), nil, "refused")
+    SetRank(3, "guild", true)
+    world.Run(3)
+    assert(Post("w", true).d.g, "guild request without the other permission")
+    Equal(Seen(), "101", "guild request")
+    SetRank(3, "sell", false)
+    Equal(Seen(), "100", "sales hidden")
+    SetRank(3, "request", true)
+    SetRank(3, "guild", false)
+    Equal(Seen(), "030", "guild request counts as a normal one")
+    Equal(member.ns.Permissions.Can("Mia Member", "raid"), false, "raids unchanged")
+    Equal(member.ns.Permissions.Can("Mia Member", "history"), false, "history unchanged")
+    AssertInSync(world)
+end)
+
 Test("permission settings reach new members, and a fake copy is ignored", function()
     local world = wow.NewWorld()
     local master, fake = world.Join("Gina Master", { rank = 1 }), world.Join("Fay Fake", { rank = 3 })
     world.Run(20)
-    master.ns.Permissions.SetRank(2, false)
+    master.ns.Permissions.SetRank(2, "raid", false)
     world.Run(5)
     fake.ns.Store.Put("G", "Fay Fake/settings", nil, { cr = { 2, 3 } }, fake.ns.Now() + DAY)
     world.Run(5)
     world.Logout(master)
     local late = world.Join("Lena Late")
     world.Run(60)
-    Equal(late.ns.Permissions.CanCreateRaids("Lena Late"), false, "rank 2")
-    Equal(late.ns.Permissions.CanCreateRaids("Fay Fake"), false, "rank 3")
-    Equal(late.ns.Permissions.CanCreateRaids("Gina Master"), true, "guild master")
+    Equal(late.ns.Permissions.Can("Lena Late", "raid"), false, "rank 2")
+    Equal(late.ns.Permissions.Can("Fay Fake", "raid"), false, "rank 3")
+    Equal(late.ns.Permissions.Can("Gina Master", "raid"), true, "guild master")
 end)
 
 Test("every profile and spec is complete", function()
@@ -392,6 +427,7 @@ Test("every profile and spec is complete", function()
     local Profiles = world.Join("Anna Stone").ns.Profiles
     local covered, count = {}, 0
     for _, raid in ipairs(Profiles.RAIDS) do
+        assert(raid.items[1] and raid.shared[1], raid.name .. " has no required items")
         Equal(raid.T + raid.H + raid.D, raid.size, raid.name .. " spots")
         for _, spec in ipairs(Profiles.SPECS) do
             covered[spec.class] = true
@@ -409,6 +445,109 @@ Test("every profile and spec is complete", function()
         count = count + 1
     end
     Equal(count, 9, "classes")
+end)
+
+Test("typed dates and times are understood", function()
+    local world = wow.NewWorld()
+    local Dates = world.Join("Anna Stone").ns.Dates
+    world.now = os.time({ year = 2026, month = 12, day = 28, hour = 15 }) -- a Monday
+    local function Date(text)
+        local noon = Dates.Parse(text)
+        return noon and os.date("%Y-%m-%d", noon) or "?"
+    end
+    for text, expected in pairs({
+        ["30 Dec"] = "2026-12-30", ["dec 30"] = "2026-12-30", ["30dec"] = "2026-12-30", ["30th December"] = "2026-12-30",
+        ["Wed 30 Dec"] = "2026-12-30", ["December 30th, 2026"] = "2026-12-30", ["2026-12-30"] = "2026-12-30",
+        ["today"] = "2026-12-28", [" Tomorrow "] = "2026-12-29", ["mon"] = "2026-12-28", ["Sunday"] = "2027-01-03",
+        ["2 Jan"] = "2027-01-02", ["27 Dec"] = "2027-12-27", ["1 may 2027"] = "2027-05-01", ["28 Feb"] = "2027-02-28",
+        ["30 Feb"] = "?", ["31 Nov"] = "?", ["12/30"] = "?", [""] = "?", ["30"] = "?", ["2026-13-01"] = "?", ["de 30"] = "?",
+    }) do
+        Equal(Date(text), expected, "'" .. text .. "'")
+    end
+    for text, expected in pairs({
+        ["20:00"] = "20:00", ["20.30"] = "20:30", ["2000"] = "20:00", ["830"] = "08:30", ["20"] = "20:00", ["8pm"] = "20:00",
+        ["8:30 PM"] = "20:30", ["12am"] = "00:00", ["12 pm"] = "12:00", ["8p"] = "20:00", ["0:05"] = "00:05",
+        ["24:00"] = "?", ["20:60"] = "?", ["13pm"] = "?", ["0am"] = "?", ["8m"] = "?", ["8:5"] = "?", [""] = "?", ["pm"] = "?",
+    }) do
+        local hour, minute = Dates.ParseTime(text)
+        Equal(hour and ("%02d:%02d"):format(hour, minute) or "?", expected, "'" .. text .. "'")
+    end
+    for offset = 0, 400, 7 do
+        local day = world.now + offset * DAY
+        if offset < 360 then Equal(Date(Dates.Text(day)), os.date("%Y-%m-%d", day), "own text") end
+    end
+end)
+
+Test("raid profiles are shared, by those who may edit them", function()
+    local world = wow.NewWorld()
+    local master = world.Join("Gina Master", { rank = 1 })
+    local officer, member = world.Join("Omar Officer"), world.Join("Mia Member", { rank = 3 })
+    world.Run(20)
+    local Profiles = member.ns.RaidProfiles
+    local function Look()
+        world.Run(3)
+        local required, recommended = Profiles.Required("hyjal"), Profiles.Recommended("hyjal", "fury")
+        return #required .. "/" .. #recommended .. " " .. (required[1] and required[1].n or "")
+    end
+    local default = Look()
+    local item = { i = 13510, n = "Flask of Titans", q = 3, f = "T" }
+    Equal(Profiles.Save("hyjal", { c = { item }, s = {} }), nil, "member refused")
+    officer.ns.RaidProfiles.Save("hyjal", { c = { item }, s = { fury = { item, { n = "Cookie", q = 1 } } } })
+    Equal(Look(), "1/2 Flask of Titans", "officer's version")
+    Equal(Profiles.Recommended("hyjal", "fury")[1].f, nil, "no audience for recommended items")
+    Equal(#Profiles.Recommended("hyjal", "arms"), #Profiles.DefaultRecommended("hyjal", "arms"), "other specs unchanged")
+    Equal(#Profiles.Required("onyxia"), #Profiles.DefaultRequired("onyxia"), "other raids unchanged")
+
+    local draft = master.ns.RaidProfiles.Draft("hyjal")
+    draft.c = {}
+    master.ns.RaidProfiles.Save("hyjal", draft)
+    Equal(Look(), "0/2 ", "the newest counts, and an empty list stays empty")
+    master.ns.RaidProfiles.Save("hyjal", { s = {} })
+    Equal(Look(), default, "back to the default")
+    officer.ns.RaidProfiles.Save("hyjal", { c = { item }, s = {} })
+    Equal(Look():match("^1/") and "1", "1", "officer again")
+    master.ns.Permissions.SetRank(2, "profile", false)
+    Equal(Look(), default, "ignored without permission")
+    AssertInSync(world)
+end)
+
+Test("players commit to required items with their sign-up", function()
+    local world = wow.NewWorld()
+    local lead, b = world.Join("Anna Stone"), world.Join("Bert Hill", { class = "PRIEST" })
+    local c = world.Join("Cora Lake")
+    world.Run(20)
+    local potion, bot = { i = 13458, n = "Potion", q = 2 }, { i = 18232, n = "Repair Bot", q = 3, f = "RAID" }
+    local raid = lead.ns.Raids.Save(nil, { t = "Raid", s = lead.ns.Now() + DAY, T = 0, H = 1, D = 1, n = "",
+        c = { potion, bot, { n = "Tank thing", q = 1, f = "T" }, potion } })
+    Equal(#raid.d.c, 3, "duplicate dropped")
+    world.Run(3)
+    local Raids = b.ns.Raids
+    Equal(Raids.Commit(raid, potion, 2), nil, "not signed up yet")
+    Raids.SignUp(raid, "H", "y", "", Raids.WithAmount(nil, potion, 2))
+    c.ns.Raids.SignUp(raid, "D", "y", "")
+    world.Run(3)
+    local function Look(item) return lead.ns.Raids.Commitments(lead.ns.Raids.Roster(raid), item) end
+    local result = Look(potion)
+    Equal(result.done .. "/" .. result.needed .. " " .. result.missing[1], "1/2 Cora Lake", "one each")
+    Equal(c.ns.Raids.Uncommitted(raid), 1, "the tank item doesn't count for Cora")
+
+    local joined = Raids.MySignup(raid).d.t
+    world.Run(10)
+    Raids.Commit(raid, bot, 2)
+    c.ns.Raids.Commit(raid, bot, 1)
+    world.Run(3)
+    Equal(Raids.MySignup(raid).d.t, joined, "place in line")
+    Equal(Look(bot).done .. "/" .. Look(bot).needed, "3/3", "shared total")
+    Raids.SignUp(raid, "H", "y", "new note")
+    Equal(Raids.Amount(Raids.MySignup(raid).d.b, bot), 2, "kept when the note changes")
+    lead.ns.Raids.SetPick(raid, "Cora Lake", "b")
+    world.Run(3)
+    raid = lead.ns.Store.Get(raid.id)
+    Equal(Look(bot).done .. "/" .. #Look(bot).people, "2/2", "standby is listed but doesn't count")
+    Raids.SignUp(raid, "H", "n", "")
+    world.Run(3)
+    Equal(Look(bot).done, 0, "someone who can't come brings nothing")
+    AssertInSync(world)
 end)
 
 -- History ----------------------------------------------------------------------
@@ -743,6 +882,81 @@ Test("professions survive a slow login and end when someone leaves the guild", f
     Equal(#b.ns.Professions.List(), 0, "left the guild")
 end)
 
+Test("specs, gear and attunements reach the guild", function()
+    local world = wow.NewWorld()
+    local a, b = world.Join("Anna Stone", { class = "DRUID" }), world.Join("Bert Hill")
+    a.Fire("PLAYER_ENTERING_WORLD")
+    world.Run(20)
+    local Members = b.ns.Members
+    local function Anna() return Members.List("all", "anna")[1] end
+    Equal(Anna().d.l .. "/" .. Anna().d.i, "60/55", "level and item level")
+    Equal(Anna().d.s, nil, "no spec until one is chosen")
+
+    a.ns.Members.ChooseSpec("s", "bear")
+    a.ns.Members.ChooseSpec("o", "restodru")
+    a.ns.Members.ChooseSpec("o", "fury") -- another class
+    Equal(a.ns.Members.Mine().o, nil, "only our own class")
+    a.ns.Members.ChooseSpec("o", "restodru")
+    world.Run(3)
+    Equal(Anna().d.s .. "/" .. Anna().d.o, "bear/restodru", "specs")
+    a.ns.Profiles.RememberSpec("cat")
+    Equal(a.ns.Members.Mine().s, "bear", "looking at other consumables keeps the primary spec")
+    local MySpec = a.ns.Profiles.MySpec
+    Equal(MySpec().key .. MySpec("T").key .. MySpec("H").key .. MySpec("D").key, "bearbearrestodrucat",
+        "consumables follow the dual spec")
+    local match, other = Members.SpecsFor("Anna Stone", "H")
+    Equal(match.key .. "/" .. other.key, "restodru/bear", "signed up as a healer, could tank")
+    match, other = Members.SpecsFor("Anna Stone", "D")
+    Equal(match, nil, "no damage spec")
+    Equal(Members.SpecsFor("Bert Hill", "D"), nil, "nothing chosen")
+
+    a.itemCounts[16309] = 1
+    a.keyring = { 13704 }
+    a.Fire("BAG_UPDATE_DELAYED")
+    world.Run(12)
+    Equal(table.concat(Anna().d.a, ","), "onyxia,scholo", "amulet in the bags, key in the key ring")
+    local function Count(filter, search) return #Members.List(filter, search or "") end
+    Equal(Count("T") .. Count("H") .. Count("D"), "110", "by role, either spec")
+    Equal(Count("+onyxia") .. Count("-onyxia") .. Count("-sm"), "101", "by attunement")
+    Equal(Count("all", "druid") .. Count("all", "bear") .. Count("all", "mage"), "110", "search")
+
+    local before = Anna().r
+    a.level, a.itemLevel = 61, 60
+    a.Fire("PLAYER_LEVEL_UP")
+    world.Run(60)
+    Equal(Anna().r, before, "gear and level wait")
+    world.Run(15 * 60)
+    Equal(Anna().d.l .. "/" .. Anna().d.i, "61/60", "caught up")
+    AssertInSync(world)
+
+    -- What another addon could send
+    a.ns.Store.Put("M", "Anna Stone/member", nil, { c = "MAGE", l = 60, s = "bear", a = { "onyxia", "nonsense" } },
+        world.now + 90 * DAY)
+    world.Run(3)
+    Equal(Anna().d.s, nil, "spec of another class dropped")
+    Equal(table.concat(Anna().d.a, ","), "onyxia", "unknown attunement dropped")
+    world.Logout(a)
+    table.remove(world.members, 1)
+    world.UpdateRoster()
+    Equal(Anna(), nil, "left the guild")
+end)
+
+Test("attendance counts recent guild raids", function()
+    local world = wow.NewWorld()
+    local a, b = world.Join("Anna Stone"), world.Join("Bert Hill")
+    world.Run(20)
+    EnterRaid(world, { a, b }, a)
+    Kill(world, { a, b }, 7)
+    LeaveRaid(a)
+    LeaveRaid(b)
+    world.Run(30)
+    local function Attendance(name) return table.concat({ b.ns.Members.Attendance(name) }, "/", 1, 2) end
+    Equal(Attendance("Anna Stone"), "1/1", "was there")
+    Equal(Attendance("Cora Lake"), "0/1", "was not")
+    world.now = world.now + 31 * DAY
+    Equal(Attendance("Anna Stone"), "0/0", "too long ago")
+end)
+
 -- Interface --------------------------------------------------------------------
 
 local function Click(client, text)
@@ -762,16 +976,40 @@ local function Shows(client, text)
     return false
 end
 
+local function Box(client, hint)
+    for _, frame in ipairs(client.frames) do
+        if frame.Instructions and frame.Instructions._text:find(hint, 1, true) and frame:IsVisible() then
+            return frame
+        end
+    end
+    error("no visible box: " .. hint, 2)
+end
+
+local function Choose(client, option)
+    for _, frame in ipairs(client.frames) do
+        if frame._radios and frame._radios[option] and frame:IsVisible() then
+            frame._radios[option]()
+            return
+        end
+    end
+    error("no visible menu with " .. option, 2)
+end
+
 Test("the window works from creating a raid to replying to a request", function()
     local world = wow.NewWorld()
     local a, b = world.Join("Anna Stone", { rank = 1 }), world.Join("Bert Hill", { rank = 3, class = "PRIEST" })
     world.Run(20)
     for _, client in ipairs({ a, b }) do client.env.SlashCmdList.GUILDMANAGER("") end
     world.Run(1)
-    assert(Shows(a, "step 1 of 3") and Shows(a, "Messages work"), "setup opens first")
+    assert(Shows(a, "step 1 of 4") and Shows(a, "Messages work"), "setup opens first")
     assert(Shows(a, "1 other member with the addon"), "sync check")
     Learn(a, { { line = ALCHEMY, name = "Alchemy", rank = 300, recipes = { [17627] = true, [17628] = true } },
         { line = HERBALISM, name = "Herbalism", rank = 5, recipes = {} } })
+    Click(a, "Next")
+    assert(Shows(a, "Level 60, item level 55") and Shows(a, "Upper Blackrock Spire"), "character step")
+    Choose(a, "Protection Warrior")
+    Choose(a, "Choose...")
+    Choose(a, "Fury Warrior")
     Click(a, "Next")
     assert(Shows(a, "Click Open to share") and Shows(a, "No recipes to share"), "professions step")
     Click(a, "Open")
@@ -779,7 +1017,7 @@ Test("the window works from creating a raid to replying to a request", function(
     a.window = nil
     assert(Shows(a, "2 recipes shared"), "read during setup")
     Click(a, "Next")
-    assert(Shows(a, "Who can create raids"), "raids step")
+    assert(Shows(a, "What each rank can do"), "ranks step")
     Click(a, "Previous")
     Click(a, "Next")
     Click(a, "Finish")
@@ -787,37 +1025,29 @@ Test("the window works from creating a raid to replying to a request", function(
     for _ = 1, 2 do a.env.SlashCmdList.GUILDMANAGER("") end -- close and open
     assert(Shows(a, "No raids planned."), "setup only opens by itself once")
 
-    local function Box(client, hint)
-        for _, frame in ipairs(client.frames) do
-            if frame.Instructions and frame.Instructions._text:find(hint, 1, true) and frame:IsVisible() then
-                return frame
+    assert(Shows(b, "Your rank can't create raids") and not Shows(b, "Raid profiles"), "Bert has no permission")
+    assert(not Shows(b, "Management"), "only officers see that tab")
+    Click(a, "Management")
+    assert(Shows(a, "Create raids") and Shows(a, "Sell items"), "permission columns")
+    local function Toggle(rank, key, isOn)
+        for _, frame in ipairs(a.frames) do
+            if frame.rank == rank and frame.boxes and frame:IsVisible() then
+                frame.boxes[key]:SetChecked(isOn)
+                frame.boxes[key]._scripts.OnClick(frame.boxes[key])
+                frame.boxes[key]._scripts.OnEnter(frame.boxes[key])
             end
         end
-        error("no visible box: " .. hint, 2)
     end
-
-    local function Choose(client, option)
-        for _, frame in ipairs(client.frames) do
-            if frame._radios and frame._radios[option] and frame:IsVisible() then
-                frame._radios[option]()
-                return
-            end
-        end
-        error("no visible menu with " .. option, 2)
-    end
-
-    assert(Shows(b, "Your rank can't create raids"), "Bert has no permission")
-    Click(b, "Permissions")
-    assert(Shows(b, "Only the guild master can change this."), "read-only permissions")
-    Click(b, "Back")
-    Click(a, "Permissions")
-    for _, frame in ipairs(a.frames) do
-        if frame.rank == 3 then
-            frame:SetChecked(true)
-            frame._scripts.OnClick(frame)
-        end
-    end
-    Click(a, "Back")
+    Toggle(3, "raid", true)
+    Toggle(3, "guild", true)
+    Toggle(3, "sell", false)
+    world.Run(3)
+    Click(b, "Market")
+    Click(b, "For sale")
+    assert(Shows(b, "Your rank can't post here. Allowed: Guild Master, Officer"), "Bert can't sell")
+    assert(not Shows(b, "Sell something"), "no button either")
+    Click(b, "Raids")
+    Click(a, "Raids")
     world.Run(3)
     assert(not Shows(b, "Your rank can't create raids"), "Bert now has permission")
 
@@ -830,10 +1060,30 @@ Test("the window works from creating a raid to replying to a request", function(
     Choose(a, "Hyjal Summit (20)")
     Choose(a, "Onyxia's Lair (40)")
     Equal(title:GetText(), "Onyxia's Lair", "title follows the raid")
-    assert(Shows(a, "Drakefire Amulet|r x1"), "default items")
+    assert(Shows(a, "Drakefire Amulet|r x1") and Shows(a, "Raid total"), "default items")
     assert(not Shows(a, "Frost Protection"), "items of the previous choice are gone")
-    Click(a, "+1 day")
-    Click(a, "+1 h")
+    local dateBox, timeBox = Box(a, "30 Dec"), Box(a, "20:00")
+    dateBox:SetText("someday")
+    assert(Shows(a, "Write the date like"), "unknown date")
+    Click(a, "Save raid")
+    assert(Shows(a, "Check the date and time."), "not saved")
+    dateBox:SetText("tomorrow")
+    timeBox:SetText("9")
+    assert(Shows(a, "09:00 your time"), "preview")
+    timeBox:SetText("9pmm")
+    assert(Shows(a, "Write the time like"), "unknown time")
+    timeBox:SetText("9pm")
+    Click(a, "Pick a day")
+    local target = os.date("*t", a.ns.Dates.AddDays(a.ns.Now(), 2))
+    if target.month ~= os.date("*t", a.ns.Dates.AddDays(a.ns.Now(), 1)).month then Click(a, ">") end
+    for _, frame in ipairs(a.frames) do
+        if frame.day and frame.raids and frame:IsVisible() then
+            frame._scripts.OnEnter(frame)
+            if os.date("*t", frame.day).day == target.day then frame._scripts.OnClick(frame) break end
+        end
+    end
+    Equal(dateBox:GetText(), a.ns.Dates.Text(a.ns.Now() + 2 * DAY), "picked day")
+    assert(Shows(a, "21:00 your time") and not Shows(a, ">"), "calendar closed")
     a.hooks.HandleModifiedItemClick("|cffffffff|Hitem:13510::|h[Flask of Titans]|h|r")
     Choose(a, "Warriors")
     Click(a, "Add")
@@ -876,6 +1126,20 @@ Test("the window works from creating a raid to replying to a request", function(
     world.Run(1)
     Click(b, "Required items")
     assert(Shows(b, "You have 1 / 1"), "item count")
+    assert(Shows(b, "Bring your own") and Shows(b, "For the whole raid"), "sections")
+    assert(Shows(b, "0 of 1 players bring theirs") and Shows(b, "0 of 1 committed"), "nobody committed")
+    Click(b, "I'll bring it")
+    world.Run(3)
+    assert(Shows(b, "1 of 1 players bring theirs") and Shows(b, "Undo"), "Bert brings one")
+    assert(Shows(b, "2 items to confirm"), "what's left")
+    for _, client in ipairs({ a, b }) do
+        for _, frame in ipairs(client.frames) do
+            if frame.commit and frame:IsVisible() then frame._scripts.OnEnter(frame) end
+        end
+    end
+    Click(b, "Undo")
+    world.Run(3)
+    assert(Shows(b, "0 of 1 players bring theirs"), "undone")
     assert(not Shows(b, "Flask of Titans"), "warrior item hidden from a priest")
     assert(Shows(b, "Recommended for"), "class list")
     Choose(b, "Fury Warrior")
@@ -1053,6 +1317,22 @@ Test("the window works from creating a raid to replying to a request", function(
     assert(Shows(b, "-  Enchanting") and Shows(b, "Enchant Cloak"), "search by profession")
     Click(b, "Clear")
     assert(Shows(b, "Herbalism has no recipes."), "own choice is back")
+    -- Members
+    for _, client in ipairs({ a, b }) do client.Fire("PLAYER_ENTERING_WORLD") end
+    world.Run(12)
+    Click(b, "Members")
+    assert(Shows(b, "Showing 2. 2 of 2 guild members"), "count")
+    assert(Shows(b, "Fury") and Shows(b, "60, item level 55") and Shows(b, "Alchemy 300, Herbalism 5"), "Anna's details")
+    assert(Shows(b, "None recorded in the last 30 days"), "attendance")
+    Choose(b, "Has: Drakefire Amulet")
+    assert(Shows(b, "Showing 1.") and Shows(b, "Set specs") and not Shows(b, "Fury"), "only Bert has the amulet")
+    Click(b, "Set specs")
+    assert(Shows(b, "step 2 of 3: Your character"), "straight to that step")
+    Choose(b, "Holy Priest")
+    Click(b, "Members")
+    assert(Shows(b, "Holy"), "own spec")
+    Choose(b, "Tanks")
+    assert(Shows(b, "Nobody matches."), "no tanks")
     Click(a, "Sync now")
     a.env.SlashCmdList.GUILDMANAGER("status")
     a.env.SlashCmdList.GUILDMANAGER("settings")
@@ -1063,6 +1343,122 @@ Test("the window works from creating a raid to replying to a request", function(
     for name in pairs(a.writes) do
         assert(name:match("^GuildManager") or name:match("^SLASH_GUILDMANAGER"), "global written: " .. name)
     end
+end)
+
+Test("a dual spec shows in raids", function()
+    local world = wow.NewWorld()
+    local lead, druid = world.Join("Anna Stone"), world.Join("Bert Hill", { class = "DRUID" })
+    world.Run(20)
+    druid.specGroups = 1
+    druid.env.SlashCmdList.GUILDMANAGER("")
+    world.Run(1)
+    Click(druid, "Next")
+    assert(Shows(druid, "Dual spec isn't unlocked yet."), "locked")
+    druid.specGroups = 2
+    druid.ns.Fire("changed")
+    world.Run(1)
+    assert(not Shows(druid, "Dual spec isn't unlocked yet."), "unlocked")
+    Click(druid, "Close setup")
+    druid.ns.Members.ChooseSpec("s", "bear")
+    druid.ns.Members.ChooseSpec("o", "restodru")
+    local raid = lead.ns.Raids.Save(nil, { t = "Small raid", s = lead.ns.Now() + DAY, T = 1, H = 1, D = 0, n = "", c = {} })
+    lead.ns.Raids.SignUp(raid, "T", "y", "")
+    world.Run(3)
+    assert(Shows(druid, "Tank is full. Your Restoration spec would get a spot."), "hint")
+    druid.ns.Raids.SignUp(raid, "H", "y", "")
+    world.Run(3)
+    lead.env.SlashCmdList.GUILDMANAGER("")
+    Click(lead, "Close setup")
+    world.Run(1)
+    local switchable = {}
+    for _, frame in ipairs(lead.frames) do
+        if frame.other and frame:IsVisible() and frame.item.signup then
+            if frame.other:IsShown() then table.insert(switchable, frame.item.name) end
+            frame._scripts.OnEnter(frame)
+        end
+    end
+    Equal(table.concat(switchable, ","), "Bert Hill", "who can switch roles")
+end)
+
+Test("items chosen before signing up are sent with it", function()
+    local world = wow.NewWorld()
+    local lead, b = world.Join("Anna Stone"), world.Join("Bert Hill")
+    world.Run(20)
+    local bot = { i = 18232, n = "Repair Bot", q = 5, f = "RAID" }
+    local raid = lead.ns.Raids.Save(nil, { t = "Raid", s = lead.ns.Now() + DAY, T = 0, H = 0, D = 1, n = "", c = { bot } })
+    world.Run(3)
+    b.env.SlashCmdList.GUILDMANAGER("")
+    Click(b, "Close setup")
+    world.Run(1)
+    Click(b, "Required items")
+    assert(Shows(b, "Your choices are sent when you sign up."), "hint")
+    b.typed = "nonsense"
+    Click(b, "I'll bring it")
+    assert(not Shows(b, "you bring"), "not a number")
+    b.typed = "3"
+    Click(b, "I'll bring it")
+    assert(Shows(b, "0 of 5 committed|r, you bring 3"), "chosen, not sent")
+    Equal(b.ns.Raids.MySignup(raid), nil, "still not signed up")
+    Click(b, "Sign up")
+    world.Run(3)
+    assert(Shows(b, "3 of 5 committed|r, you bring 3"), "sent")
+    Equal(lead.ns.Raids.Commitments(lead.ns.Raids.Roster(raid), bot).done, 3, "the leader sees it")
+end)
+
+Test("raid profiles are edited in the window", function()
+    local world = wow.NewWorld()
+    local a, officer = world.Join("Anna Stone", { rank = 1 }), world.Join("Omar Officer", { rank = 2 })
+    world.Run(20)
+    for _, client in ipairs({ a, officer }) do
+        client.env.SlashCmdList.GUILDMANAGER("")
+        Click(client, "Close setup")
+    end
+    world.Run(1)
+    Click(officer, "Management")
+    assert(Shows(officer, "Only the guild master can change this."), "officers look")
+    world.SetRank("Omar Officer", 3)
+    world.UpdateRoster()
+    world.Run(1)
+    assert(not Shows(officer, "Management") and Shows(officer, "No raids planned."), "demoted while looking")
+
+    Click(a, "Raid profiles")
+    assert(Shows(a, "The addon's default list.") and Shows(a, "Greater Frost Protection Potion"), "defaults")
+    Click(a, "Remove")
+    assert(Shows(a, "Not saved yet.") and not Shows(a, "Greater Frost Protection Potion"), "removed")
+    Choose(a, "Raid total")
+    Box(a, "type an item"):SetText("Big Feast")
+    Click(a, "Add")
+    Choose(a, "Recommended items")
+    Choose(a, "Fury Warrior")
+    assert(Shows(a, "Mighty Rage Potion") and not Shows(a, "Raid total"), "spec list")
+    Box(a, "type an item"):SetText("Lucky Charm") -- not added on purpose
+    officer.ns.Permissions.Can = function() return true end
+    officer.ns.RaidProfiles.Save("barrow", { s = {} })
+    world.SetRank("Omar Officer", 2)
+    world.UpdateRoster()
+    world.Run(3)
+    Click(a, "Save profiles")
+    assert(Shows(a, "Someone else just changed Barrow Deeps."), "conflict")
+    Click(a, "Save profiles")
+    world.Run(3)
+    Click(a, "New raid")
+    assert(Shows(a, "Big Feast x1  |cff888888Raid total"), "new raids start with it")
+    assert(not Shows(a, "Greater Frost Protection Potion"), "and without what was removed")
+    Click(a, "Save raid")
+    world.Run(3)
+    Click(officer, "Required items")
+    Choose(officer, "Fury Warrior")
+    assert(Shows(officer, "Lucky Charm"), "recommended for everyone in the guild")
+    Click(a, "Raid profiles")
+    Choose(a, "Required items")
+    assert(Shows(a, "Changed by your guild.  Last saved by Anna Stone"), "status")
+    Click(a, "Use default list")
+    assert(Shows(a, "Greater Frost Protection Potion"), "default again")
+    Click(a, "Back")
+    Click(a, "Edit")
+    local before = a.ns.Raids.List()[1].d.s
+    Click(a, "Save raid")
+    Equal(a.ns.Raids.List()[1].d.s, before, "editing without touching the time keeps it")
 end)
 
 Test("someone without a guild gets a message, not an error", function()

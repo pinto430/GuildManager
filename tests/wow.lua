@@ -173,6 +173,7 @@ function wow.NewWorld()
             name = name, locked = options.locked or false, online = true, events = {}, timers = {},
             frames = {}, prints = {}, tokens = 10, throttled = 0, missingGlobals = {}, writes = {},
             invited = {}, whispers = {}, itemCounts = {},
+            level = 60, itemLevel = 55.7, keyring = {},
             professions = {}, drops = {}, quality = {},
         }
         function client.InRaid(unit)
@@ -276,6 +277,13 @@ function wow.NewWorld()
                 GetInfoForEncounter = function(id) return { encounterID = id, encounterName = "Boss " .. id } end,
                 GetSortedInfoForDrop = function(_, key) return client.drops[key] end,
             },
+            GetNumSpecGroups = function() return client.specGroups or 2 end,
+            UnitLevel = function() return client.level end,
+            GetAverageItemLevel = function() return client.itemLevel + 3, client.itemLevel, 0 end,
+            C_Container = {
+                GetContainerNumSlots = function(bag) assert(bag == -1, "only the key ring") return #client.keyring end,
+                GetContainerItemID = function(_, slot) return client.keyring[slot] end,
+            },
             UnitClass = function(unit)
                 local member = client.InRaid(unit)
                 return "", member and member.class or options.class or "WARRIOR"
@@ -301,7 +309,8 @@ function wow.NewWorld()
             GuildControlGetRankName = function(rank) return world.ranks[rank] end,
             IsInGroup = function() return false end, IsInRaid = function() return client.raid ~= nil end,
             GetNumGroupMembers = function() return client.raid and #client.raid.members or 0 end, InCombatLockdown = function() return false end,
-            C_GuildInfo = { GuildRoster = function() end },
+            C_GuildInfo = { GuildRoster = function() end,
+                IsGuildOfficer = function() return RankOf(name) <= 2 end },
             C_PartyInfo = { InviteUnit = function(who) table.insert(client.invited, who) end },
             C_Timer = {
                 After = function(delay, fn) Timer(delay, fn) end,
@@ -317,7 +326,7 @@ function wow.NewWorld()
                     return (text:gsub("%x%x", function(hex) return string.char(tonumber(hex, 16)) end))
                 end,
             },
-            Enum = { SendAddonMessageResult = {
+            Enum = { BagIndex = { Keyring = -1 }, SendAddonMessageResult = {
                 Success = 0, AddonMessageThrottle = 3, ChannelThrottle = 8, AddOnMessageLockdown = 11,
             } },
             C_ChatInfo = {
@@ -363,6 +372,8 @@ function wow.NewWorld()
             PanelTemplates_SetTab = function(frame, id) frame.selectedTab = id end,
             PanelTemplates_SetNumTabs = function() end, PanelTemplates_TabResize = function() end,
             ButtonFrameTemplate_HidePortrait = function() end, GameTooltip_Hide = function() end,
+            -- client.typed: what the player enters.
+            StaticPopup_ShowCustomGenericInputBox = function(data) data.callback(client.typed) end,
             StaticPopup_ShowCustomGenericConfirmation = function(data) data.callback() end,
             ChatFrameUtil = { GetActiveWindow = function() end,
                 SendTell = function(who) table.insert(client.whispers, who) end },
@@ -381,7 +392,7 @@ function wow.NewWorld()
             } end },
             ITEM_QUALITY_COLORS = { [1] = { hex = "|cffffffff" } },
             RAID_CLASS_COLORS = { WARRIOR = { WrapTextInColorCode = function(_, text) return text end } },
-            CANCEL = "Cancel", CALENDAR_FIRST_WEEKDAY = 1, UISpecialFrames = {}, SlashCmdList = {},
+            ACCEPT = "Accept", CANCEL = "Cancel", CALENDAR_FIRST_WEEKDAY = 1, UISpecialFrames = {}, SlashCmdList = {},
             MinimalSliderWithSteppersMixin = { Label = { Right = 1 } },
             Settings = {
                 VarType = { Boolean = 1, Number = 2 },

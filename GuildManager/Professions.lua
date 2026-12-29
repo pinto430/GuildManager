@@ -317,17 +317,6 @@ local function AddRecipe(id)
     Share()
 end
 
--- These events come in bursts, so wait a moment and act once.
-local waiting = {}
-local function Soon(delay, callback)
-    if waiting[callback] then return end
-    waiting[callback] = true
-    C_Timer.After(delay, function()
-        waiting[callback] = nil
-        callback()
-    end)
-end
-
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:RegisterEvent("SKILL_LINES_CHANGED")
@@ -341,8 +330,8 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
     elseif event == "NEW_RECIPE_LEARNED" then
         AddRecipe(arg1)
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" then
-        Soon(0.5, ReadWindow)
+        ns.Soon(0.5, ReadWindow)
     else
-        Soon(LOGIN_DELAY, Share)
+        ns.Soon(LOGIN_DELAY, Share)
     end
 end)

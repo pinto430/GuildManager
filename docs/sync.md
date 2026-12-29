@@ -57,10 +57,10 @@ realm, and messages arrive from `First Surname`. The addon uses the full name ev
 Saved data is per account, because per-character files are shared by characters with the
 same first name.
 
-## Raid permissions
+## Permissions
 
-The guild master's choice is a record like any other. Each addon checks a raid's author
-against the guild roster and hides raids from ranks without permission, so changing your own
+The guild master's choice is a record like any other. Each addon checks a post's author
+against the guild roster and hides raids and listings from ranks without permission, so changing your own
 copy of the addon doesn't help. Settings count only if their author is guild master now.
 Hidden raids are still stored and passed on. That keeps everyone's records equal, and makes
 them appear if permission is given later. If the roster can't be read, nothing is hidden.
@@ -84,6 +84,13 @@ master loot may be missing, and can be added by hand.
 keep them small. Names, icons and reagents come from each player's own game. New recipes are
 shared at once, skill gains at most every 15 minutes. Recipes in someone else's linked window
 are ignored.
+
+## Members
+
+[Members.lua](../GuildManager/Members.lua) keeps one record per character: class, level, item level,
+primary and secondary spec, and which attunement items it has. A new key or spec is shared at
+once, level and gear at most every 15 minutes. Attendance isn't shared; each addon counts it from
+the raid history.
 
 ## Trust
 

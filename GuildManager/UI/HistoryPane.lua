@@ -197,7 +197,7 @@ function ns.CreateHistoryPane(parent)
         self.classes = {}
         for _, member in ipairs(self.record and self.record.d.m or {}) do self.classes[member.n] = member.c end
         self.list:SetItems(records, "No past raids yet. Guild raids are recorded when a boss dies, "
-            .. "if someone whose rank can create raids is there with this addon.")
+            .. "if someone whose rank can record raids is there with this addon.")
         self.detail:SetShown(self.record ~= nil)
         if self.record then self.detail:Refresh(self.record) end
     end

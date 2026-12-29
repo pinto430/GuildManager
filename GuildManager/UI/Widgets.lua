@@ -321,6 +321,17 @@ hooksecurefunc("HandleModifiedItemClick", function(link)
     end
 end)
 
+-- Asks for a whole number above 0.
+function UI.AskNumber(question, onAccept)
+    StaticPopup_ShowCustomGenericInputBox({
+        text = "%s", text_arg1 = question, acceptText = ACCEPT, cancelText = CANCEL, maxLetters = 4,
+        callback = function(text)
+            local number = tonumber(text)
+            if number and number >= 1 then onAccept(math.floor(number)) end
+        end,
+    })
+end
+
 function UI.Confirm(question, acceptText, onAccept)
     StaticPopup_ShowCustomGenericConfirmation({
         text = "%s", text_arg1 = question, callback = onAccept,

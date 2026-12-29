@@ -25,27 +25,39 @@ function Raids.Role(key)
     return roleByKey[key]
 end
 
+-- The same item can be required once per audience.
+function Raids.ItemKey(item)
+    return (item.i or item.n:lower()) .. "/" .. (item.f or "ALL")
+end
+
+-- A checked list of items with an audience (f), without duplicates.
+function Raids.CleanItems(list)
+    local clean, seen = {}, {}
+    if type(list) ~= "table" then return clean end
+    for index = 1, Raids.MAX_ITEMS do
+        local item = ns.CleanItem(list[index])
+        if item then
+            local audience = list[index].f
+            item.f = audience ~= "ALL" and Profiles.Audience(audience) and audience or nil
+            local key = Raids.ItemKey(item)
+            if not seen[key] then table.insert(clean, item) end
+            seen[key] = true
+        end
+    end
+    return clean
+end
+
 -- Raid contents: t title, pf profile (see Profiles.lua), s start time, T/H/D wanted per role,
--- n notes, c required items (f = who for: a role or class, or nil for everyone),
+-- n notes, c required items (f = who for, see Profiles.AUDIENCES, or nil for everyone),
 -- pk the leader's picks: [player] = "c" (confirmed) or "b" (standby).
 Store.DefineKind("R", false, function(data)
     local title = ns.CleanText(data.t, 60)
     local start = ns.CleanInteger(data.s, 1, 2 ^ 40)
     if title == "" or not start then return nil end
-    local clean = { t = title, s = start, n = ns.CleanText(data.n, 250), c = {}, pk = {} }
+    local clean = { t = title, s = start, n = ns.CleanText(data.n, 250), c = Raids.CleanItems(data.c), pk = {} }
     clean.pf = type(data.pf) == "string" and #data.pf <= 20 and data.pf:match("^%l+$") or nil
     for _, role in ipairs(Raids.ROLES) do
         clean[role.key] = ns.CleanInteger(data[role.key], 0, 40) or 0
-    end
-    if type(data.c) == "table" then
-        for index = 1, Raids.MAX_ITEMS do
-            local item = ns.CleanItem(data.c[index])
-            if item then
-                local audience = data.c[index].f
-                item.f = audience ~= "ALL" and Profiles.Audience(audience) and audience or nil
-                table.insert(clean.c, item)
-            end
-        end
     end
     if type(data.pk) == "table" then
         local count = 0
@@ -61,11 +73,13 @@ end)
 
 -- Sign-up contents: ro role, st status (y yes, s standby only, m maybe, n no), c class, n note,
 -- t when they joined the line for this role, which decides who gets a spot,
--- at the start time they agreed to, so a rescheduled raid can ask again.
+-- at the start time they agreed to, so a rescheduled raid can ask again,
+-- b the required items they bring, like the raid's c, or nil if none.
 Store.DefineKind("S", true, function(data)
     if not roleByKey[data.ro] or not Raids.STATUS_NAMES[data.st] then return nil end
+    local brings = Raids.CleanItems(data.b)
     return {
-        ro = data.ro, st = data.st,
+        b = brings[1] and brings or nil, ro = data.ro, st = data.st,
         c = type(data.c) == "string" and data.c:match("^%u+$") and data.c:sub(1, 20) or nil,
         n = ns.CleanText(data.n, 80),
         at = ns.CleanInteger(data.at, 0, 2 ^ 40) or 0,
@@ -77,7 +91,7 @@ end)
 function Raids.List()
     local list = {}
     for _, raid in ipairs(Store.List("R")) do
-        if Permissions.CanCreateRaids(raid.a) then table.insert(list, raid) end
+        if Permissions.Can(raid.a, "raid") then table.insert(list, raid) end
     end
     table.sort(list, function(a, b)
         if a.d.s ~= b.d.s then return a.d.s < b.d.s end
@@ -88,7 +102,7 @@ end
 
 -- Creates a raid, or updates our own when an ID is given.
 function Raids.Save(id, data)
-    if not Permissions.CanCreateRaids(ns.me) then return nil end
+    if not Permissions.Can(ns.me, "raid") then return nil end
     local old = id and Store.Get(id)
     data.pk = old and old.d.pk or {}
     return Store.Put("R", id or Store.NewId(), nil, data, (tonumber(data.s) or 0) + KEEP_AFTER_START)
@@ -107,7 +121,9 @@ function Raids.MySignup(raid)
     return signup and not signup.x and signup or nil
 end
 
-function Raids.SignUp(raid, role, status, note)
+-- brings: items they commit to, or nil to keep what they chose before. Those who can't come
+-- bring nothing.
+function Raids.SignUp(raid, role, status, note, brings)
     -- Changing a note keeps your place in line; changing role or status doesn't.
     local old, joined = Raids.MySignup(raid), ns.Now()
     if old and old.d.ro == role and old.d.st == status then
@@ -117,7 +133,83 @@ function Raids.SignUp(raid, role, status, note)
     local expiry = math.max(raid.d.s, ns.Now()) + 30 * ns.DAY
     return Store.Put("S", raid.id .. ":" .. ns.me, raid.id, {
         ro = role, st = status, c = ns.myClass, n = note, at = raid.d.s, t = joined,
+        b = status ~= "n" and (brings or old and old.d.b) or nil,
     }, expiry)
+end
+
+-- How many of a required item are in a list of commitments.
+function Raids.Amount(brings, item)
+    for _, entry in ipairs(brings or {}) do
+        if Raids.ItemKey(entry) == Raids.ItemKey(item) then return entry.q end
+    end
+    return 0
+end
+
+-- A copy of a list of commitments with another amount of one item. 0 takes it out.
+function Raids.WithAmount(brings, item, quantity)
+    local list = {}
+    for _, entry in ipairs(brings or {}) do
+        if Raids.ItemKey(entry) ~= Raids.ItemKey(item) then table.insert(list, entry) end
+    end
+    if quantity > 0 then table.insert(list, { i = item.i, n = item.n, f = item.f, q = quantity }) end
+    return list
+end
+
+-- Our sign-up if it can hold commitments.
+function Raids.CanCommit(raid)
+    local signup = Raids.MySignup(raid)
+    return signup and signup.d.st ~= "n" and signup or nil
+end
+
+-- Changes what we bring without changing our answer or our place in line.
+function Raids.Commit(raid, item, quantity)
+    local signup = Raids.CanCommit(raid)
+    if not signup then return nil end
+    local data = {}
+    for key, value in pairs(signup.d) do data[key] = value end
+    data.t = signup.d.t or signup.r
+    data.b = Raids.WithAmount(signup.d.b, item, quantity)
+    return Store.Put("S", signup.id, raid.id, data, signup.e)
+end
+
+-- Who brings a required item, from a roster:
+--   isShared, needed, done   items for a shared one, otherwise players with a spot
+--   people  { entry, quantity } of everyone bringing it. Only those with a spot count for done.
+--   missing names of players with a spot who should bring their own but haven't said so
+function Raids.Commitments(roster, item)
+    local isShared = item.f == Profiles.SHARED
+    local result = { isShared = isShared, needed = isShared and item.q or 0, done = 0, people = {}, missing = {} }
+    for _, entry in ipairs(roster) do
+        local signup, isGoing = entry.signup.d, entry.place == "going"
+        if entry.place ~= "no" and Profiles.AppliesTo(item, { role = signup.ro, class = signup.c }) then
+            local quantity = Raids.Amount(signup.b, item)
+            if quantity > 0 then table.insert(result.people, { entry = entry, quantity = quantity }) end
+            if isGoing and isShared then
+                result.done = result.done + quantity
+            elseif isGoing then
+                result.needed = result.needed + 1
+                if quantity > 0 then
+                    result.done = result.done + 1
+                else
+                    table.insert(result.missing, entry.name)
+                end
+            end
+        end
+    end
+    return result
+end
+
+-- How many of the items we should bring ourselves we haven't committed to yet.
+function Raids.Uncommitted(raid)
+    local signup, count = Raids.CanCommit(raid), 0
+    if not signup then return 0 end
+    for _, item in ipairs(raid.d.c) do
+        if item.f ~= Profiles.SHARED and Raids.Amount(signup.d.b, item) == 0
+            and Profiles.AppliesTo(item, { role = signup.d.ro, class = signup.d.c }) then
+            count = count + 1
+        end
+    end
+    return count
 end
 
 function Raids.Withdraw(raid)

@@ -29,6 +29,17 @@ function ns.Now()
     return GetServerTime()
 end
 
+-- Some events come in bursts, so wait a moment and act once.
+local waiting = {}
+function ns.Soon(delay, callback)
+    if waiting[callback] then return end
+    waiting[callback] = true
+    C_Timer.After(delay, function()
+        waiting[callback] = nil
+        callback()
+    end)
+end
+
 function ns.Print(text)
     print("|cff66ccffGuild Manager:|r " .. text)
 end
@@ -140,6 +151,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
         GuildManagerDB.specs = GuildManagerDB.specs or {}
         GuildManagerDB.places = GuildManagerDB.places or {}
         GuildManagerDB.recipes = GuildManagerDB.recipes or {}
+        GuildManagerDB.members = GuildManagerDB.members or {}
         GuildManagerDB.setupDone = GuildManagerDB.setupDone or {}
         GuildManagerDB.runs = GuildManagerDB.runs or {}
         ns.db = GuildManagerDB

@@ -56,10 +56,15 @@ function Market.MoneyText(copper)
     return table.concat(parts, " ")
 end
 
--- Guild requests are for everyone's benefit, such as flasks for a raid. They come from
--- ranks that can create raids; from anyone else it counts as a normal request.
+-- Guild requests are for everyone's benefit, such as flasks for a raid. From
+-- someone without that permission it counts as a normal request.
 function Market.IsGuildRequest(listing)
-    return listing.d.g == true and Permissions.CanCreateRaids(listing.a)
+    return listing.d.g == true and Permissions.Can(listing.a, "guild")
+end
+
+-- Whether a listing's author may post it. Others are hidden.
+function Market.IsAllowed(listing)
+    return Market.IsGuildRequest(listing) or Permissions.Can(listing.a, listing.d.ty == "s" and "sell" or "request")
 end
 
 function Market.IsMine(listing)
@@ -111,7 +116,7 @@ function Market.Board(search)
     local text, board, status = (search or ""):lower(), { g = {}, w = {}, s = {} }, {}
     for _, listing in ipairs(Store.List("L")) do
         local haystack = (listing.d.it.n .. " " .. listing.a .. " " .. listing.d.n):lower()
-        if haystack:find(text, 1, true) then
+        if haystack:find(text, 1, true) and Market.IsAllowed(listing) then
             table.insert(board[Market.Section(listing)], listing)
             status[listing.id] = Market.Status(listing)
         end
@@ -128,10 +133,12 @@ function Market.Board(search)
 end
 
 -- Creates a listing, or updates our own. Either way it then lasts another two weeks.
+-- Returns nil if our rank can't post it.
 function Market.Save(id, data)
     local old = id and Store.Get(id)
     data.rx = old and old.d.rx or {}
-    if data.g and not Permissions.CanCreateRaids(ns.me) then data.g = nil end
+    if not Market.IsAllowed({ a = ns.me, d = data }) then return nil end
+    if data.g and not Permissions.Can(ns.me, "guild") then data.g = nil end
     return Store.Put("L", id or Store.NewId(), nil, data, ns.Now() + LISTING_DAYS * ns.DAY)
 end
 

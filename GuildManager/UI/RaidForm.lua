@@ -1,23 +1,10 @@
 -- Form for creating or editing a raid.
 local _, ns = ...
 
-local UI, Raids, Profiles = ns.UI, ns.Raids, ns.Profiles
+local UI, Raids, Profiles, Dates = ns.UI, ns.Raids, ns.Profiles, ns.Dates
 
 local OTHER = "other" -- a raid without a profile
 local DEFAULT_HOUR = 20
-
--- Moves a time by whole days or minutes. Moving by days keeps the local hour the same
--- across a daylight saving change.
-local function Shift(timestamp, days, minutes)
-    local moved = timestamp + days * ns.DAY + minutes * 60
-    if days ~= 0 then
-        local difference = date("*t", timestamp).hour - date("*t", moved).hour
-        if difference > 12 then difference = difference - 24 end
-        if difference < -12 then difference = difference + 24 end
-        moved = moved + difference * 3600
-    end
-    return moved
-end
 
 -- True for an empty title or one filled in from a profile, so it's safe to replace.
 local function IsDefaultTitle(title)
@@ -38,29 +25,9 @@ local function DefaultStart(day)
     return start
 end
 
-local function CreateItemRow(form)
-    return function(row)
-        row.icon = row:CreateTexture(nil, "ARTWORK")
-        row.icon:SetSize(18, 18)
-        row.icon:SetPoint("LEFT", 4, 0)
-        row.remove = UI.Button(row, "Remove", 70, function()
-            table.remove(form.items, row.item.index)
-            form:RefreshItems()
-        end)
-        row.remove:SetPoint("RIGHT", -2, 0)
-        row.text = UI.Label(row, "", "GameFontHighlightSmall")
-        row.text:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
-        row.text:SetPoint("RIGHT", row.remove, "LEFT", -6, 0)
-        row.text:SetWordWrap(false)
-        row:SetScript("OnEnter", function() UI.ShowItemTooltip(row, row.item.item) end)
-        row:SetScript("OnLeave", GameTooltip_Hide)
-    end
-end
-
 -- onDone(raidID) is called after saving, or with nil if the form was cancelled.
 function ns.CreateRaidForm(parent, onDone)
     local form = CreateFrame("Frame", nil, parent)
-    form.items = {}
 
     form.heading = UI.Label(form, "", "GameFontNormalLarge")
     form.heading:SetPoint("TOPLEFT", 10, -10)
@@ -99,24 +66,26 @@ function ns.CreateRaidForm(parent, onDone)
     -- Date and time
     local whenLabel = UI.Label(form, "Starts")
     whenLabel:SetPoint("TOPLEFT", 10, -106)
-    form.when = UI.Label(form, "", "GameFontHighlight")
-    form.when:SetPoint("TOPLEFT", 90, -105)
-    local steps = {
-        { "-1 week", -7, 0 }, { "-1 day", -1, 0 }, { "+1 day", 1, 0 }, { "+1 week", 7, 0 },
-        { "-1 h", 0, -60 }, { "-15 m", 0, -15 }, { "+15 m", 0, 15 }, { "+1 h", 0, 60 },
-    }
-    x = 88
-    for _, step in ipairs(steps) do
-        local width = step[2] ~= 0 and 54 or 42
-        local button = UI.Button(form, step[1], width, function()
-            form.start = Shift(form.start, step[2], step[3])
-            form:RefreshTime()
-        end)
-        button:SetNormalFontObject("GameFontNormalSmall")
-        button:SetHighlightFontObject("GameFontHighlightSmall")
-        button:SetPoint("TOPLEFT", x, -124)
-        x = x + width + 2
+    form.date = UI.EditBox(form, 100, "30 Dec", 30)
+    form.date:SetPoint("TOPLEFT", 90, -100)
+    form.time = UI.EditBox(form, 60, "20:00", 10)
+    form.time:SetPoint("LEFT", form.date, "RIGHT", 14, 0)
+    for box, other in pairs({ [form.date] = form.time, [form.time] = form.date }) do
+        box:HookScript("OnTextChanged", function() form:RefreshTime() end)
+        box:SetScript("OnTabPressed", function() other:SetFocus() end)
     end
+    form.picker = ns.CreateDatePicker(form, function(noon) form.date:SetText(Dates.Text(noon)) end)
+    local pick = UI.Button(form, "Pick a day", 90, function()
+        if form.picker:IsShown() then
+            form.picker:Hide()
+        else
+            form.picker:Open(Dates.Parse(form.date:GetText()))
+        end
+    end)
+    pick:SetPoint("LEFT", form.time, "RIGHT", 10, 0)
+    form.picker:SetPoint("TOPLEFT", pick, "BOTTOMLEFT", -60, -2)
+    form.when = UI.Label(form, "", "GameFontHighlightSmall")
+    form.when:SetPoint("TOPLEFT", 90, -130)
 
     local notesLabel = UI.Label(form, "Notes")
     notesLabel:SetPoint("TOPLEFT", 10, -162)
@@ -124,24 +93,11 @@ function ns.CreateRaidForm(parent, onDone)
     form.notes:SetPoint("TOPLEFT", 90, -156)
 
     -- Required items
-    local itemsLabel = UI.Label(form, "Required items per player, on top of the class lists")
+    local itemsLabel = UI.Label(form, "Required items: an amount per player, or a total for the whole raid")
     itemsLabel:SetPoint("TOPLEFT", 10, -192)
-    form.itemBox = UI.ItemBox(form, 200)
-    form.itemBox:SetPoint("TOPLEFT", 16, -208)
-    form.quantity = UI.NumberBox(form, 40, 4)
-    form.quantity:SetPoint("LEFT", form.itemBox, "RIGHT", 14, 0)
-    form.audience = UI.Dropdown(form, 110, Profiles.AUDIENCES)
-    form.audience:SetPoint("LEFT", form.quantity, "RIGHT", 10, 0)
-    local add = UI.Button(form, "Add", 60, function() form:AddItem() end)
-    add:SetPoint("LEFT", form.audience, "RIGHT", 8, 0)
-
-    form.itemList = UI.List(form, 24, CreateItemRow(form), function(row, entry)
-        row.icon:SetTexture(UI.ItemIcon(entry.item))
-        row.text:SetText(("%s x%d  |cff888888%s|r"):format(UI.ItemName(entry.item), entry.item.q,
-            Profiles.Audience(entry.item.f or "ALL").name))
-    end)
-    form.itemList:SetPoint("TOPLEFT", 10, -236)
-    form.itemList:SetPoint("BOTTOMRIGHT", -10, 40)
+    form.editor = ns.CreateItemEditor(form, function(text) form.error:SetText(text) end)
+    form.editor:SetPoint("TOPLEFT", 10, -208)
+    form.editor:SetPoint("BOTTOMRIGHT", -10, 40)
 
     form.save = UI.Button(form, "Save raid", 100, function() form:Save() end)
     form.save:SetPoint("BOTTOMRIGHT", -10, 10)
@@ -158,54 +114,37 @@ function ns.CreateRaidForm(parent, onDone)
         if IsDefaultTitle(self.title:GetText()) then self.title:SetText(profile.name) end
         SetSpots(profile)
         local kept, present = {}, {}
-        for _, item in ipairs(self.items) do
+        for _, item in ipairs(self.editor.items) do
             if not item.isDefault then
                 table.insert(kept, item)
-                if item.i and not item.f then present[item.i] = true end
+                present[Raids.ItemKey(item)] = true
             end
         end
-        for _, item in ipairs(Profiles.RaidItems(profile)) do
-            if not present[item.i] and #kept < Raids.MAX_ITEMS then
+        for _, item in ipairs(ns.RaidProfiles.Required(profile.key)) do
+            if not present[Raids.ItemKey(item)] and #kept < Raids.MAX_ITEMS then
                 item.isDefault = true
                 table.insert(kept, item)
             end
         end
-        self.items = kept
-        self:RefreshItems()
+        self.editor.items = kept
+        self.editor:Refresh()
     end
 
+    -- Reads the date and time boxes into form.start, which is nil while they aren't valid.
     function form:RefreshTime()
-        self.when:SetText(ns.FormatRaidTime(self.start))
-    end
-
-    function form:RefreshItems()
-        local entries = {}
-        for index, item in ipairs(self.items) do
-            entries[index] = { index = index, item = item }
+        local noon = Dates.Parse(self.date:GetText())
+        local hour, minute = Dates.ParseTime(self.time:GetText())
+        self.start = noon and hour and Dates.At(noon, hour, minute) or nil
+        -- The boxes have no seconds. Keep an unchanged time exact, or everyone has to answer again.
+        if self.start and self.oldStart and self.oldStart - self.oldStart % 60 == self.start then
+            self.start = self.oldStart
         end
-        self.itemList:SetItems(entries, "Nothing extra. Everyone still sees the recommended list for their class.")
-    end
-
-    function form:AddItem()
-        local itemID, name = self.itemBox:GetItem()
-        if not name then
-            self.error:SetText("Choose an item first.")
-            return false
+        if self.start then
+            self.when:SetText(ns.FormatRaidTime(self.start))
+        else
+            self.when:SetText(noon and "|cffff4040Write the time like 20:00 or 8pm.|r"
+                or "|cffff4040Write the date like 30 Dec, Wed or tomorrow.|r")
         end
-        if #self.items >= Raids.MAX_ITEMS then
-            self.error:SetText(("A raid can require up to %d items."):format(Raids.MAX_ITEMS))
-            return false
-        end
-        self.error:SetText("")
-        local audience = self.audience.value
-        table.insert(self.items, {
-            i = itemID, n = name, q = math.max(1, self.quantity:GetNumber()),
-            f = audience ~= "ALL" and audience or nil,
-        })
-        self.itemBox:SetItem(nil, "")
-        self.quantity:SetText("1")
-        self:RefreshItems()
-        return true
     end
 
     -- day is any time on the day to suggest for a new raid.
@@ -214,35 +153,41 @@ function ns.CreateRaidForm(parent, onDone)
         self.heading:SetText(raid and "Edit raid" or "New raid")
         self.title:SetText(raid and raid.d.t or "")
         self.notes:SetText(raid and raid.d.n or "")
-        self.start = raid and raid.d.s or DefaultStart(day)
-        self.items = {}
-        self.audience:SetValue("ALL")
+        local start = raid and raid.d.s or DefaultStart(day)
+        self.oldStart = raid and start
+        self.picker:Hide()
+        self.date:SetText(Dates.Text(start))
+        self.time:SetText(date("%H:%M", start))
+        local items = {}
+        self.editor:SetItems(items, "Nothing extra. Everyone still sees the recommended list for their class.", true)
         if raid then
             SetSpots(raid.d)
             for _, item in ipairs(raid.d.c) do
-                table.insert(self.items, { i = item.i, n = item.n, q = item.q, f = item.f })
+                table.insert(items, { i = item.i, n = item.n, q = item.q, f = item.f })
             end
             self.profile:SetValue(Profiles.Raid(raid.d.pf) and raid.d.pf or OTHER)
         else
             self.profile:SetValue(Profiles.RAIDS[1].key)
             self:ApplyProfile(Profiles.RAIDS[1])
         end
-        self.itemBox:SetItem(nil, "")
-        self.quantity:SetText("1")
         self.error:SetText("")
         self:RefreshTime()
-        self:RefreshItems()
+        self.editor:Refresh()
         self:Show()
     end
 
     function form:Save()
-        if not ns.Permissions.CanCreateRaids(ns.me) then
+        if not ns.Permissions.Can(ns.me, "raid") then
             self.error:SetText("Your guild rank can't create raids.")
             return
         end
+        self:RefreshTime()
         local title = ns.CleanText(self.title:GetText(), 60)
         if title == "" then
             self.error:SetText("Give the raid a name.")
+            return
+        elseif not self.start then
+            self.error:SetText("Check the date and time.")
             return
         elseif self.start <= ns.Now() then
             self.error:SetText("The start time is in the past.")
@@ -252,10 +197,9 @@ function ns.CreateRaidForm(parent, onDone)
             return
         end
         -- Don't lose an item that was typed in but not added yet.
-        local _, pendingItem = self.itemBox:GetItem()
-        if pendingItem and not self:AddItem() then return end
+        if not self.editor:AddPending() then return end
 
-        local data = { t = title, s = self.start, n = self.notes:GetText(), c = self.items }
+        local data = { t = title, s = self.start, n = self.notes:GetText(), c = self.editor.items }
         if self.profile.value ~= OTHER then data.pf = self.profile.value end
         for _, role in ipairs(Raids.ROLES) do
             data[role.key] = self.counts[role.key]:GetNumber()
