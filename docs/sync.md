@@ -39,6 +39,8 @@ return from someone who was offline.
 
 1. At login (after 4 to 10 seconds) you send a hello.
 2. If someone's summary differs, one member answers with an index.
+   If nothing differs and you have just logged in, one member answers with a hello instead, so
+   you know that syncing works.
 3. Everyone compares. Those with newer records send them, and those missing records ask.
 4. New changes skip all this and go out as data at once.
 
@@ -74,6 +76,14 @@ master loot may be missing, and can be added by hand.
   minutes, and only if they saw more. If two records of a raid exist, only the fuller one is listed.
 - **A lasting copy.** Shared records expire after 90 days. Each member also keeps a copy of
   every record they accepted, which stays even if its author loses their rank.
+
+## Professions
+
+[Professions.lua](../GuildManager/Professions.lua) keeps one record per character: skill levels
+(`GetProfessions`) and the IDs of learned recipes (`C_TradeSkillUI`), stored as differences to
+keep them small. Names, icons and reagents come from each player's own game. New recipes are
+shared at once, skill gains at most every 15 minutes. Recipes in someone else's linked window
+are ignored.
 
 ## Trust
 

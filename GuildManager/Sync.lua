@@ -26,6 +26,7 @@ local peers = {} -- [name] = last heard
 local nextHello, lastHello
 local lastData = 0 -- when we last received records
 local lastMatch -- when we last heard from someone with exactly the same records
+local answerPending = false -- true if someone wants to hear from anyone with the same records
 local pendingBuckets = {} -- buckets we intend to answer with an index
 local wants = {} -- [id] = revision to ask for
 local offers = {} -- [id] = true, records to send
@@ -52,11 +53,13 @@ local function SyncInterval()
     return ns.db.syncMinutes * 60 * RandomBetween(0.8, 1.2)
 end
 
-local function SendHello()
+-- With shouldAsk, someone answers even if there is nothing to update. That tells the
+-- player at once that syncing works.
+local function SendHello(shouldAsk)
     lastHello = GetTime()
     nextHello = lastHello + SyncInterval()
     Comm.Send("H", function()
-        return { b = Store.Digest() }
+        return { b = Store.Digest(), q = shouldAsk or nil }
     end)
 end
 
@@ -144,6 +147,15 @@ Comm.Handle("H", function(sender, message)
             pendingBuckets[bucket] = true
             differs = true
         end
+    end
+    if message.q ~= true then
+        answerPending = false -- this one does as an answer for everybody
+    elseif not differs then
+        answerPending = true
+        Later("answer", 1, 5, function()
+            if answerPending then SendHello() end
+            answerPending = false
+        end)
     end
     if differs then
         Later("index", 1, 6, SendIndex)
@@ -237,7 +249,7 @@ end
 
 local function OnTick()
     if running and not Comm.IsLocked() and GetTime() >= nextHello then
-        SendHello()
+        SendHello(lastMatch == nil)
     end
 end
 
@@ -256,14 +268,14 @@ function Sync.Stop()
     running = false
     generation = generation + 1
     timers, peers, pendingBuckets, wants, offers, live = {}, {}, {}, {}, {}, {}
-    lastMatch = nil
+    lastMatch, answerPending = nil, false
 end
 
 -- Compares with the guild now. Returns false if that isn't possible at the moment.
 function Sync.Now()
     if not running or Comm.IsLocked() then return false end
     if not lastHello or GetTime() - lastHello >= MANUAL_COOLDOWN then
-        SendHello()
+        SendHello(true)
     end
     return true
 end
@@ -281,17 +293,28 @@ ns.On("lockdown", function(isLocked)
     ns.Fire("changed")
 end)
 
+-- Members with the addon heard from this session.
+function Sync.PeerCount()
+    local count = 0
+    for _ in pairs(peers) do count = count + 1 end
+    return count
+end
+
+-- Since someone had exactly the same records as us. nil if that hasn't happened yet.
+function Sync.MinutesSinceMatch()
+    return lastMatch and math.floor((GetTime() - lastMatch) / 60)
+end
+
 function Sync.StatusText()
     if not ns.guildKey then return "You are not in a guild." end
     if Comm.IsLocked() then return "Sync is paused: the game blocks it here. It resumes when you leave." end
     if Comm.lastError then return "Sync problem: " .. Comm.lastError .. "." end
     if Comm.QueueLength() > 0 then return "Syncing..." end
-    local count = 0
-    for _ in pairs(peers) do count = count + 1 end
+    local count, minutes = Sync.PeerCount(), Sync.MinutesSinceMatch()
     if count == 0 then return "No other guild members with this addon seen yet." end
     local text = ("%d guild member%s with this addon seen this session."):format(count, count == 1 and "" or "s")
-    if lastMatch then
-        text = ("%s Last confirmed in sync %d min ago."):format(text, math.floor((GetTime() - lastMatch) / 60))
+    if minutes then
+        text = ("%s Last confirmed in sync %d min ago."):format(text, minutes)
     end
     return text
 end

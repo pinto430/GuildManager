@@ -115,7 +115,11 @@ function Store.List(kind, parent)
 end
 
 function Store.NewId()
-    return ("%s/%x%03x"):format(ns.me, ns.Now(), math.random(0, 4095))
+    local id
+    repeat
+        id = ("%s/%x%03x"):format(ns.me, ns.Now(), math.random(0, 4095))
+    until not records or not records[id]
+    return id
 end
 
 -- Saves a record of our own and shares it. Returns the record, or nil if it's invalid.

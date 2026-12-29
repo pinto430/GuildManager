@@ -20,6 +20,7 @@ local LIFETIME = 365 * ns.DAY
 local RENEW_BELOW = 300 * ns.DAY
 
 local ranks = {} -- [name] = rank number
+local online = {} -- [name] = true
 local isComplete = false -- true once every member is known, ourselves included
 
 -- Settings contents: cr list of ranks that can create raids.
@@ -86,6 +87,15 @@ function Permissions.IsReady()
     return isComplete
 end
 
+-- While the roster is unknown, everyone counts as a member.
+function Permissions.IsMember(name)
+    return not isComplete or RankOf(name) ~= nil
+end
+
+function Permissions.IsOnline(name)
+    return name == ns.me or online[name] == true
+end
+
 function Permissions.CanEdit()
     return MyRank() == GUILD_MASTER
 end
@@ -130,23 +140,24 @@ function Permissions.Describe()
 end
 
 function Permissions.Reset()
-    ranks, isComplete = {}, false
+    ranks, online, isComplete = {}, {}, false
 end
 
 -- Reads the guild roster. Called whenever the game says it changed.
 function Permissions.UpdateRoster()
     if not Store.IsOpen() or ns.Comm.IsLocked() then return end
-    local total, found, known = GetNumGuildMembers() or 0, {}, 0
+    local total, found, present, known = GetNumGuildMembers() or 0, {}, {}, 0
     for index = 1, total do
-        local name, _, rankIndex = GetGuildRosterInfo(index)
-        if issecretvalue(name) or issecretvalue(rankIndex) then return end
+        local name, _, rankIndex, _, _, _, _, _, isOnline = GetGuildRosterInfo(index)
+        if issecretvalue(name) or issecretvalue(rankIndex) or issecretvalue(isOnline) then return end
         if name and rankIndex then
             found[ns.NormalizeName(name)] = rankIndex + 1
+            if isOnline then present[ns.NormalizeName(name)] = true end
             known = known + 1
         end
     end
     if known == 0 then return end
-    ranks = found
+    ranks, online = found, present
     -- If we can't find ourselves, names don't match up, so don't hide raids based on them.
     isComplete = known == total and found[ns.me] ~= nil
 

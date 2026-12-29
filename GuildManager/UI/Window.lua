@@ -1,17 +1,19 @@
--- Main window: tabs for raids, sales and requests, with the sync status below.
+-- Main window: tabs for raids, sales, requests and guild members, with the sync status below.
 local _, ns = ...
 
 local UI = ns.UI
 
 local WIDTH, HEIGHT = 800, 590
-local RAIDS, SALES, REQUESTS = 1, 2, 3
+local RAIDS, SALES, REQUESTS, GUILD = 1, 2, 3, 4
 
 local window
 local refreshPending = false
+local setupOpen = false
 
 local function RefreshStatus()
     if window and window:IsShown() then
         window.status:SetText(ns.Sync.StatusText())
+        if setupOpen and ns.Store.IsOpen() then window.setup:RefreshChecks() end
     end
 end
 
@@ -20,10 +22,12 @@ local function Refresh()
     local ready = ns.Store.IsOpen()
     window.noGuild:SetShown(not ready)
     for index, pane in ipairs(window.panes) do
-        pane:SetShown(ready and index == window.selectedTab)
+        pane:SetShown(ready and not setupOpen and index == window.selectedTab)
     end
+    window.setup:SetShown(ready and setupOpen)
     if ready then
-        window.panes[window.selectedTab]:Refresh()
+        local view = setupOpen and window.setup or window.panes[window.selectedTab]
+        view:Refresh()
     end
     window:SetTitle(ns.guildName and ("Guild Manager - " .. ns.guildName) or "Guild Manager")
     RefreshStatus()
@@ -62,15 +66,24 @@ local function CreateWindow()
         [RAIDS] = ns.CreateRaidPane(frame),
         [SALES] = ns.CreateMarketPane(frame, "s"),
         [REQUESTS] = ns.CreateMarketPane(frame, "w"),
+        [GUILD] = ns.CreateProfessionPane(frame),
     }
     for _, pane in ipairs(frame.panes) do
         pane:SetAllPoints(frame.Inset)
         pane:Hide()
     end
+    frame.setup = ns.CreateSetupPane(frame, function()
+        setupOpen = false
+        Refresh()
+    end)
+    frame.setup:SetAllPoints(frame.Inset)
     frame.noGuild = UI.Label(frame, "Join a guild to plan raids and trade with its members.", "GameFontDisable")
     frame.noGuild:SetPoint("CENTER")
 
-    local tabs = UI.Tabs(frame, { "Raids", "For sale", "Requests" }, "PanelTabButtonTemplate", Refresh)
+    local tabs = UI.Tabs(frame, { "Raids", "For sale", "Requests", "Guild" }, "PanelTabButtonTemplate", function()
+        setupOpen = false
+        Refresh()
+    end)
     tabs[1]:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 12, 2)
 
     local settings = UI.Button(frame, "Settings", 80, function() ns.OpenSettings() end)
@@ -80,15 +93,18 @@ local function CreateWindow()
         RefreshStatus()
     end)
     sync:SetPoint("RIGHT", settings, "LEFT", -4, 0)
+    local setup = UI.Button(frame, "Setup", 60, function() ns.OpenSetup() end)
+    setup:SetPoint("RIGHT", sync, "LEFT", -4, 0)
     frame.status = UI.Label(frame, "", "GameFontDisableSmall")
     frame.status:SetPoint("BOTTOMLEFT", 12, 11)
-    frame.status:SetPoint("BOTTOMRIGHT", -184, 11)
+    frame.status:SetPoint("BOTTOMRIGHT", -248, 11)
     frame.status:SetWordWrap(false)
 
     -- Bag contents matter for the required items pane.
     frame:RegisterEvent("BAG_UPDATE_DELAYED")
     frame:SetScript("OnEvent", RequestRefresh)
     frame:SetScript("OnShow", function()
+        if not ns.IsSetupDone() then setupOpen = true end
         if IsInGuild() then C_GuildInfo.GuildRoster() end -- notices promotions
         Refresh()
     end)
@@ -115,9 +131,17 @@ function ns.ToggleWindow()
     frame:SetShown(not frame:IsShown())
 end
 
+function ns.OpenSetup()
+    local frame = GetWindow()
+    setupOpen = true
+    frame:Show()
+    Refresh()
+end
+
 -- Opens the Requests tab with a new request for this item filled in.
 function ns.OpenRequestForm(item)
     local frame = GetWindow()
+    setupOpen = false
     PanelTemplates_SetTab(frame, REQUESTS)
     frame.panes[REQUESTS]:Edit(nil, item)
     frame:Show()

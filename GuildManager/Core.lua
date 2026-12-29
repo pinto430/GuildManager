@@ -139,6 +139,8 @@ events:SetScript("OnEvent", function(_, event, arg1)
         GuildManagerDB.names = GuildManagerDB.names or {}
         GuildManagerDB.specs = GuildManagerDB.specs or {}
         GuildManagerDB.places = GuildManagerDB.places or {}
+        GuildManagerDB.recipes = GuildManagerDB.recipes or {}
+        GuildManagerDB.setupDone = GuildManagerDB.setupDone or {}
         GuildManagerDB.runs = GuildManagerDB.runs or {}
         ns.db = GuildManagerDB
         ns.RegisterSettings()
@@ -151,6 +153,9 @@ events:SetScript("OnEvent", function(_, event, arg1)
         ns.Comm.Start()
         C_GuildInfo.GuildRoster() -- ask for guild data
         UpdateGuild()
+        if IsInGuild() and not ns.IsSetupDone() then
+            ns.Print("Type /gman for a short setup.")
+        end
     elseif loggedIn and (event == "PLAYER_GUILD_UPDATE" or event == "GUILD_ROSTER_UPDATE") then
         UpdateGuild()
         if event == "GUILD_ROSTER_UPDATE" then ns.Permissions.UpdateRoster() end
@@ -167,6 +172,8 @@ SlashCmdList.GUILDMANAGER = function(message)
     local command = strtrim(message):lower()
     if command == "settings" then
         ns.OpenSettings()
+    elseif command == "setup" then
+        ns.OpenSetup()
     elseif command == "sync" then
         ns.Print(ns.Sync.Now() and "Checking for updates..." or ns.Sync.StatusText())
     elseif command == "status" then

@@ -118,6 +118,7 @@ function METHOD.GenerateMenu(o)
 end
 function METHOD.SetDataProvider(o, items)
     o._rows = {}
+    for index, row in ipairs(o._pool) do row:SetShown(index <= #items) end
     for index, item in ipairs(items) do
         local row = o._pool[index] or o._client.NewFrame("Button", o)
         o._pool[index], o._rows[index] = row, row
@@ -141,6 +142,7 @@ end
 function wow.NewWorld()
     local world = { now = 1800000000, clients = {}, mail = {}, sent = 0, lossRate = 0, lost = 0, byType = {}, members = {} }
 
+    world.spells = {}
     world.ranks = { "Guild Master", "Officer", "Member" }
 
     function world.UpdateRoster()
@@ -171,7 +173,7 @@ function wow.NewWorld()
             name = name, locked = options.locked or false, online = true, events = {}, timers = {},
             frames = {}, prints = {}, tokens = 10, throttled = 0, missingGlobals = {}, writes = {},
             invited = {}, whispers = {}, itemCounts = {},
-            drops = {}, quality = {},
+            professions = {}, drops = {}, quality = {},
         }
         function client.InRaid(unit)
             local index = unit and unit:match("^raid(%d+)$")
@@ -220,6 +222,56 @@ function wow.NewWorld()
                 if not client.raid then return "Azeroth", "none", 0, "", 0, 0, false, 1 end
                 return client.raid.name, "raid", 1, "", 40, 0, false, client.raid.map
             end,
+            -- client.professions = { { line, name, rank, recipes = { [id] = learned } } }, with the
+            -- index of the open window in client.window. client.linked: it's someone else's.
+            GetProfessions = function() return unpack(client.slots or {}, 1, 7) end,
+            GetProfessionInfo = function(index)
+                local entry = client.professions[index]
+                return entry.name, 1, entry.rank, 300, 1, 0, entry.line
+            end,
+            C_TradeSkillUI = {
+                OpenTradeSkill = function(line)
+                    for index, entry in ipairs(client.professions) do
+                        if entry.line == line then
+                            client.window = index
+                            client.Fire("TRADE_SKILL_SHOW")
+                            return true
+                        end
+                    end
+                    return false
+                end,
+                IsTradeSkillReady = function() return client.window ~= nil end,
+                IsDataSourceChanging = function() return false end,
+                IsTradeSkillLinked = function() return client.linked == true end,
+                IsTradeSkillGuild = function() return false end,
+                IsTradeSkillGuildMember = function() return false end,
+                IsNPCCrafting = function() return false end,
+                GetBaseProfessionInfo = function() return { professionID = client.professions[client.window].line } end,
+                GetChildProfessionInfo = function() return { professionID = 0 } end,
+                GetProfessionInfoByRecipeID = function(id)
+                    for _, entry in ipairs(client.professions) do
+                        if entry.recipes[id] ~= nil then return { professionID = entry.line } end
+                    end
+                    return { professionID = 0 }
+                end,
+                GetAllRecipeIDs = function()
+                    local ids = {}
+                    for id in pairs(client.professions[client.window].recipes) do table.insert(ids, id) end
+                    return ids
+                end,
+                GetRecipeInfo = function(id)
+                    return { recipeID = id, learned = client.professions[client.window].recipes[id] }
+                end,
+                GetRecipeSchematic = function(id)
+                    return { icon = 1, outputItemID = id % 2 == 0 and id or nil, reagentSlotSchematics = {
+                        { required = true, quantityRequired = 3, reagents = { { itemID = 13510 } } },
+                    } }
+                end,
+            },
+            C_Spell = {
+                GetSpellName = function(id) return world.spells[id] end, GetSpellTexture = function() return 1 end,
+                RequestLoadSpellData = function() end,
+            },
             C_LootHistory = {
                 GetInfoForEncounter = function(id) return { encounterID = id, encounterName = "Boss " .. id } end,
                 GetSortedInfoForDrop = function(_, key) return client.drops[key] end,
@@ -239,7 +291,11 @@ function wow.NewWorld()
             GetNumGuildMembers = function() return #world.members end,
             GetGuildRosterInfo = function(index)
                 local member = world.members[index]
-                return member.name, world.ranks[member.rank], member.rank - 1
+                local isOnline = false
+                for _, other in ipairs(world.clients) do
+                    if other.name == member.name and other.online then isOnline = true end
+                end
+                return member.name, world.ranks[member.rank], member.rank - 1, 60, "", "", "", "", isOnline
             end,
             GuildControlGetNumRanks = function() return #world.ranks end,
             GuildControlGetRankName = function(rank) return world.ranks[rank] end,
@@ -340,7 +396,7 @@ function wow.NewWorld()
         api.UIParent, api.Minimap = client.NewFrame("Frame"), client.NewFrame("Frame")
         api.GameTooltip, api.StackSplitFrame = client.NewFrame("Frame"), client.NewFrame("Frame")
         for _, lib in ipairs({ "string", "table", "math", "pairs", "ipairs", "type", "tostring", "tonumber",
-            "select", "next", "pcall", "error", "assert", "unpack" }) do
+            "setmetatable", "select", "next", "pcall", "error", "assert", "unpack" }) do
             api[lib] = _G[lib]
         end
         client.env = setmetatable({}, {

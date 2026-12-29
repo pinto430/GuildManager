@@ -9,7 +9,7 @@ local _, ns = ...
 local Comm = {}
 ns.Comm = Comm
 
-local PREFIX = "GuildManager3" -- change the number if the message format changes
+local PREFIX = "GuildManager4" -- change the number if the message format changes
 local HEADER = "^(%u)(%w%w%w%w)(%x%x)(%x%x)(%x%x)" -- type, session, message, part, part count
 local PART_SIZE = 240
 local MAX_PARTS = 200
@@ -27,6 +27,7 @@ local handlers = {}
 local locked = false
 
 Comm.lastError = nil
+Comm.isConfirmed = false -- true once one of our own messages came back
 
 function Comm.IsLocked()
     return C_ChatInfo.InChatMessagingLockdown() and true or false
@@ -136,6 +137,7 @@ local function Receive(text, sender)
     if not messageType then return end
     sender = ns.NormalizeName(sender)
     if from == session then
+        Comm.isConfirmed = true
         ns.ConfirmPlayerName(sender)
         return
     end

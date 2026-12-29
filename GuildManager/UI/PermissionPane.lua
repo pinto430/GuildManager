@@ -3,6 +3,7 @@ local _, ns = ...
 
 local UI, Permissions = ns.UI, ns.Permissions
 
+-- Without onClose there is no Back button.
 function ns.CreatePermissionPane(parent, onClose)
     local pane = CreateFrame("Frame", nil, parent)
     local heading = UI.Label(pane, "Who can create raids", "GameFontNormalLarge")
@@ -12,8 +13,10 @@ function ns.CreatePermissionPane(parent, onClose)
     pane.info:SetPoint("TOPRIGHT", -10, -36)
     pane.rows = {}
 
-    local back = UI.Button(pane, "Back", 80, onClose)
-    back:SetPoint("BOTTOMRIGHT", -10, 10)
+    if onClose then
+        local back = UI.Button(pane, "Back", 80, onClose)
+        back:SetPoint("BOTTOMRIGHT", -10, 10)
+    end
 
     local function GetRow(index)
         if not pane.rows[index] then

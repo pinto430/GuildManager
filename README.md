@@ -3,7 +3,7 @@
 A World of Warcraft: Forever addon for planning guild raids and trading within the guild.
 Data is shared directly between guild members who have the addon.
 
-**Status:** 0.3.0. The sync logic is tested in simulation, but nothing has been tested in
+**Status:** 0.4.0. The sync logic is tested in simulation, but nothing has been tested in
 the game yet. See [First test in game](#first-test-in-game).
 
 ## Features
@@ -24,6 +24,10 @@ the game yet. See [First test in game](#first-test-in-game).
 - **Permissions:** the guild master chooses which ranks can create raids.
 - **For sale** and **Requests:** post an item with quantity, price and note. Others reply
   with how many they want or can supply.
+- **Guild:** every profession with its members below. Click a member for their recipes, or search
+  for a recipe to see who can make it. Hover over a recipe for its reagents.
+- **Setup:** a short wizard the first time you open the window. It tests syncing and opens your
+  professions so their recipes can be shared.
 - **Sync:** at login, right after every change, and every few minutes.
 - Minimap button (drag to move), settings page and chat messages for new posts.
 
@@ -32,6 +36,7 @@ the game yet. See [First test in game](#first-test-in-game).
 | `/gman` | Open or close the window |
 | `/gman sync` | Check for updates now |
 | `/gman status` | Show the sync status |
+| `/gman setup` | Run the setup again |
 | `/gman settings` | Open the settings |
 
 ## Good to know
@@ -45,6 +50,9 @@ the game yet. See [First test in game](#first-test-in-game).
   master chooses others, so can the rank directly below them.
 - If a rank loses permission, its existing raids are hidden for everyone.
 - Only the author can edit or cancel a post.
+- The game only lists recipes while a profession window is open, so everyone opens each of their
+  professions once. Setup has a button for each. New recipes are added as they are learned.
+- Only members with the addon appear in the Guild tab, and drop off after 90 days without playing.
 - Posts belong to a character, not an account.
 - Raids disappear 12 hours after they start, and listings after 14 days.
 - A raid is recorded if at least half the group is in the guild, and someone whose rank can
@@ -84,14 +92,16 @@ then push a matching tag such as `v0.1.0`. GitHub builds the zip and creates the
 
 The simulation can't check layout or real game behaviour. With `/console scriptErrors 1` on:
 
-1. Open every tab. Create a raid with a required item, edit it, sign up, cancel it.
-2. Shift-click and drag an item into the item box, including a stack.
-3. With a second guild member on the addon: check that a new raid appears for both within
+1. Open the window: setup should appear. Check that "Messages work", and that Open reads each
+   profession's recipes. Compare a few recipes and the count with the game's own window.
+2. Open every tab. Create a raid with a required item, edit it, sign up, cancel it.
+3. Shift-click and drag an item into the item box, including a stack.
+4. With a second guild member on the addon: check that a new raid appears for both within
    seconds, and that names show as "First Surname".
-4. As guild master, turn a rank on and off under Permissions, and check that a member of that
+5. As guild master, turn a rank on and off under Permissions, and check that a member of that
    rank gains and loses the New raid button.
-5. Log one out, change something on the other, log back in, and wait about 30 seconds.
-6. Check that the server time next to a raid matches the game clock set to realm time.
-7. Kill a raid boss, roll on an epic, leave, and check Raids > History about 10 seconds later
+6. Log one out, change something on the other, log back in, and wait about 30 seconds.
+7. Check that the server time next to a raid matches the game clock set to realm time.
+8. Kill a raid boss, roll on an epic, leave, and check Raids > History about 10 seconds later
    (up to 2 minutes if you didn't lead). Check names, winner and boss.
-8. Enter a dungeon: `/gman status` should say sync is paused. Leave, and check it catches up.
+9. Enter a dungeon: `/gman status` should say sync is paused. Leave, and check it catches up.

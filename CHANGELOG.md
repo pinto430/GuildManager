@@ -3,7 +3,17 @@
 Versions follow [Semantic Versioning](https://semver.org/). Keep the top entry in step
 with `## Version` in [GuildManager.toc](GuildManager/GuildManager.toc).
 
-## 0.3.0 - unreleased
+## 0.4.0 - unreleased
+
+- Guild tab: every profession with its members below, and what each can make. Search for a
+  recipe to see who can make it.
+- Setup wizard: checks that syncing works, reads your recipes, and sets your spec and who can
+  create raids. It opens the first time, and from the Setup button or `/gman setup`.
+- After login, someone always answers, so the status shows at once whether syncing works.
+- Fixed: two posts made in the same second could, rarely, overwrite each other.
+- Not compatible with 0.3.0: the two versions ignore each other.
+
+## 0.3.0
 
 - Calendar view on the Raids tab: a week at a time. Click a raid to open it, or a day to plan one.
 - Standby: when a role is full, further sign-ups wait in line and move up when a spot opens.

@@ -1,0 +1,348 @@
+-- Who in the guild has which profession, and which recipes they know.
+--
+-- Skill levels can be read at any time. The game only lists recipes while that profession's
+-- window is open, so they are read then and remembered. Each player has to open each of
+-- their professions once.
+local _, ns = ...
+
+local Professions = {}
+ns.Professions = Professions
+
+local Store, Permissions = ns.Store, ns.Permissions
+
+local LIFETIME = 90 * ns.DAY -- characters not played for this long drop off the list
+local RENEW_BELOW = 60 * ns.DAY
+local SKILL_INTERVAL = 15 * 60 -- leveling a profession is shared at most this often
+local LOGIN_DELAY = 8
+local MAX_PROFESSIONS, MAX_RECIPES = 10, 1500
+local MAX_PACKED = 9000
+
+-- Herbalism, Skinning and Fishing have no recipes. (Mining has smelting.)
+local WITHOUT_RECIPES = { [182] = true, [393] = true, [356] = true }
+
+-- Recipe IDs are sorted and stored as the differences between them, in hexadecimal.
+local function Pack(ids)
+    table.sort(ids)
+    local parts, last = {}, 0
+    for index = 1, math.min(#ids, MAX_RECIPES) do
+        table.insert(parts, ("%x"):format(ids[index] - last))
+        last = ids[index]
+    end
+    return table.concat(parts, " ")
+end
+
+local function Unpack(text)
+    local ids, last = {}, 0
+    for part in text:gmatch("%x+") do
+        local value = #part <= 7 and tonumber(part, 16)
+        if not value or #ids >= MAX_RECIPES then break end
+        last = last + value
+        table.insert(ids, last)
+    end
+    return ids
+end
+
+-- Contents: c class, p professions { s skill line ID, n name, k skill, m highest skill,
+-- r packed recipe IDs, or nil if that window hasn't been opened yet }
+Store.DefineKind("P", false, function(data)
+    if type(data.p) ~= "table" then return nil end
+    local clean, seen = { p = {} }, {}
+    clean.c = type(data.c) == "string" and data.c:match("^%u+$") and data.c:sub(1, 20) or nil
+    for index = 1, MAX_PROFESSIONS do
+        local entry = data.p[index]
+        local line = type(entry) == "table" and ns.CleanInteger(entry.s, 1, 2 ^ 31 - 1)
+        local name = line and ns.CleanText(entry.n, 40) or ""
+        if name ~= "" and not seen[line] then
+            seen[line] = true
+            local recipes = entry.r
+            if type(recipes) ~= "string" or #recipes > MAX_PACKED or recipes:find("[^%x ]") then recipes = nil end
+            table.insert(clean.p, {
+                s = line, n = name, r = recipes,
+                k = ns.CleanInteger(entry.k, 0, 9999) or 0, m = ns.CleanInteger(entry.m, 0, 9999) or 0,
+            })
+        end
+    end
+    return clean.p[1] and clean or nil
+end)
+
+-- Reading ------------------------------------------------------------------------------
+
+function Professions.HasRecipes(line)
+    return not WITHOUT_RECIPES[line]
+end
+
+-- Everyone in the guild who shared their professions: those online first, then by name.
+function Professions.List()
+    local list = {}
+    for _, record in ipairs(Store.List("P")) do
+        if Permissions.IsMember(record.a) then table.insert(list, record) end
+    end
+    table.sort(list, function(a, b)
+        local first, second = Permissions.IsOnline(a.a), Permissions.IsOnline(b.a)
+        if first ~= second then return first end
+        return a.a < b.a
+    end)
+    return list
+end
+
+-- Recipe names come from the game, so everyone sees them in their own language.
+local names, requested = {}, {}
+
+function Professions.RecipeName(id)
+    if names[id] then return names[id] end
+    local name = C_Spell.GetSpellName(id)
+    if name and name ~= "" and not issecretvalue(name) then
+        names[id] = name
+        return name
+    end
+    if not requested[id] then
+        requested[id] = true
+        C_Spell.RequestLoadSpellData(id)
+    end
+    return "Recipe " .. id
+end
+
+local unpacked = setmetatable({}, { __mode = "k" })
+
+-- Recipe IDs of one entry of a record's p list, or nil if they aren't known yet.
+function Professions.Recipes(entry)
+    if not entry.r then return nil end
+    if not unpacked[entry] then unpacked[entry] = Unpack(entry.r) end
+    return unpacked[entry]
+end
+
+-- Recipes of an entry whose name contains the text, as { id, name }, by name.
+function Professions.Find(entry, text)
+    local found = {}
+    text = text:lower()
+    for _, id in ipairs(Professions.Recipes(entry) or {}) do
+        local name = Professions.RecipeName(id)
+        if text == "" or name:lower():find(text, 1, true) then
+            table.insert(found, { id = id, name = name })
+        end
+    end
+    table.sort(found, function(a, b)
+        if a.name ~= b.name then return a.name < b.name end
+        return a.id < b.id
+    end)
+    return found
+end
+
+-- Every profession in the guild with its members, by name:
+--   { line, name, members = { { record, entry, matches } } }
+-- Members are listed online first, then by skill. With a search text, only those whose
+-- name, profession or recipes match are listed. matches is the number of matching recipes.
+function Professions.Groups(search)
+    local groups, byLine = {}, {}
+    local text = search:lower()
+    for _, record in ipairs(Professions.List()) do
+        local nameMatches = record.a:lower():find(text, 1, true) ~= nil
+        for _, entry in ipairs(record.d.p) do
+            local matches = search ~= "" and #Professions.Find(entry, search) or 0
+            if nameMatches or matches > 0 or entry.n:lower():find(text, 1, true) then
+                local group = byLine[entry.s]
+                if not group then
+                    group = { line = entry.s, name = entry.n, members = {} }
+                    byLine[entry.s] = group
+                    table.insert(groups, group)
+                end
+                table.insert(group.members, {
+                    record = record, entry = entry, matches = matches > 0 and matches or nil,
+                })
+            end
+        end
+    end
+    table.sort(groups, function(a, b)
+        if a.name ~= b.name then return a.name < b.name end
+        return a.line < b.line
+    end)
+    for _, group in ipairs(groups) do
+        table.sort(group.members, function(a, b)
+            local first, second = Permissions.IsOnline(a.record.a), Permissions.IsOnline(b.record.a)
+            if first ~= second then return first end
+            if a.entry.k ~= b.entry.k then return a.entry.k > b.entry.k end
+            return a.record.a < b.record.a
+        end)
+    end
+    return groups
+end
+
+-- What a recipe makes and needs: { icon, item, reagents = { { i item ID, q quantity } } }.
+function Professions.Details(id)
+    local details = { reagents = {} }
+    local schematic = C_TradeSkillUI.GetRecipeSchematic(id, false)
+    if schematic then
+        details.icon, details.item = schematic.icon, schematic.outputItemID
+        for _, slot in ipairs(schematic.reagentSlotSchematics) do
+            local reagent = slot.required and slot.reagents[1]
+            if reagent and reagent.itemID then
+                table.insert(details.reagents, { i = reagent.itemID, q = slot.quantityRequired })
+            end
+        end
+    end
+    details.icon = details.icon or C_Spell.GetSpellTexture(id)
+    return details
+end
+
+-- Our own --------------------------------------------------------------------------------
+
+-- Recipes are saved per character: [skill line] = packed IDs.
+local function SavedRecipes()
+    local guid = UnitGUID("player")
+    ns.db.recipes[guid] = ns.db.recipes[guid] or {}
+    return ns.db.recipes[guid]
+end
+
+local function ReadProfessions()
+    local list, slots = {}, { GetProfessions() }
+    local saved = SavedRecipes()
+    for index = 1, MAX_PROFESSIONS do -- slots can have gaps
+        if slots[index] then
+            local name, _, rank, maxRank, _, _, line = GetProfessionInfo(slots[index])
+            if name and line then
+                table.insert(list, { s = line, n = name, k = rank, m = maxRank, r = saved[line] })
+            end
+        end
+    end
+    table.sort(list, function(a, b) return a.s < b.s end)
+    return list
+end
+
+-- "recipes" if something important changed, "skill" if only skill levels did.
+local function Compare(old, new)
+    if #old ~= #new then return "recipes" end
+    local change
+    for index, entry in ipairs(new) do
+        local before = old[index]
+        if before.s ~= entry.s or before.r ~= entry.r then return "recipes" end
+        if before.k ~= entry.k or before.m ~= entry.m then change = "skill" end
+    end
+    return change
+end
+
+local sharePending = false
+
+local function Share()
+    if not ns.me or not Store.IsOpen() then return end
+    local list = ReadProfessions()
+    -- Also empty when the game hasn't loaded them yet, so never share that.
+    if not list[1] then return end
+    local id = ns.me .. "/professions"
+    local old = Store.Get(id)
+    local now = ns.Now()
+    if old and not old.x and old.e > now + RENEW_BELOW then
+        local change = Compare(old.d.p, list)
+        if not change then return end
+        local wait = old.r + SKILL_INTERVAL - now
+        if change == "skill" and wait > 0 then
+            if not sharePending then
+                sharePending = true
+                C_Timer.After(wait, function()
+                    sharePending = false
+                    Share()
+                end)
+            end
+            return
+        end
+    end
+    Store.Put("P", id, nil, { c = ns.myClass, p = list }, now + LIFETIME)
+end
+
+Professions.Mine = ReadProfessions
+
+-- Opens the game's window for one of our professions, which also reads its recipes.
+function Professions.OpenWindow(line)
+    if InCombatLockdown() then
+        ns.Print("Profession windows can't be opened in combat.")
+    elseif not C_TradeSkillUI.OpenTradeSkill(line) then
+        ns.Print("The game didn't open that window. Open it from your professions book instead.")
+    end
+end
+
+-- Our professions whose recipes haven't been read yet, as a list of names.
+function Professions.Unread()
+    local list = {}
+    for _, entry in ipairs(ReadProfessions()) do
+        if not entry.r and Professions.HasRecipes(entry.s) then table.insert(list, entry.n) end
+    end
+    return list
+end
+
+-- The game numbers a profession and its parts differently, so try each number it gives.
+local function MyLine(...)
+    for index = 1, select("#", ...) do
+        local info = select(index, ...)
+        for _, entry in ipairs(ReadProfessions()) do
+            if info and (entry.s == info.professionID or entry.s == info.parentProfessionID) then return entry.s end
+        end
+    end
+end
+
+-- Reads the open profession window, unless it shows someone else's recipes.
+local function ReadWindow()
+    local TradeSkill = C_TradeSkillUI
+    if not TradeSkill.IsTradeSkillReady() or TradeSkill.IsDataSourceChanging() or TradeSkill.IsTradeSkillLinked()
+        or TradeSkill.IsTradeSkillGuild() or TradeSkill.IsTradeSkillGuildMember() or TradeSkill.IsNPCCrafting() then
+        return
+    end
+    local line = MyLine(TradeSkill.GetBaseProfessionInfo(), TradeSkill.GetChildProfessionInfo())
+    if not line then return end
+    local ids, seen = {}, {}
+    -- The first ignores the window's search and filters. Blizzard's own code only uses the second.
+    local GetIDs = TradeSkill.GetAllRecipeIDs or TradeSkill.GetFilteredRecipeIDs
+    for _, id in ipairs(GetIDs()) do
+        local info = TradeSkill.GetRecipeInfo(id)
+        if info and info.learned and not info.isDummyRecipe and not info.isRecraft and not seen[id] then
+            seen[id] = true
+            table.insert(ids, id)
+        end
+    end
+    if not ids[1] then return end
+    SavedRecipes()[line] = Pack(ids)
+    Share()
+    ns.Fire("changed")
+end
+
+-- A recipe learned while its window is closed.
+local function AddRecipe(id)
+    local line = MyLine(C_TradeSkillUI.GetProfessionInfoByRecipeID(id))
+    local saved = line and SavedRecipes()[line]
+    if not saved then return end -- opening the window will read them all
+    local ids = Unpack(saved)
+    for _, known in ipairs(ids) do
+        if known == id then return end
+    end
+    table.insert(ids, id)
+    SavedRecipes()[line] = Pack(ids)
+    Share()
+end
+
+-- These events come in bursts, so wait a moment and act once.
+local waiting = {}
+local function Soon(delay, callback)
+    if waiting[callback] then return end
+    waiting[callback] = true
+    C_Timer.After(delay, function()
+        waiting[callback] = nil
+        callback()
+    end)
+end
+
+local events = CreateFrame("Frame")
+events:RegisterEvent("PLAYER_ENTERING_WORLD")
+events:RegisterEvent("SKILL_LINES_CHANGED")
+events:RegisterEvent("TRADE_SKILL_SHOW")
+events:RegisterEvent("TRADE_SKILL_LIST_UPDATE")
+events:RegisterEvent("NEW_RECIPE_LEARNED")
+events:RegisterEvent("SPELL_DATA_LOAD_RESULT")
+events:SetScript("OnEvent", function(_, event, arg1, arg2)
+    if event == "SPELL_DATA_LOAD_RESULT" then
+        if not issecretvalue(arg1) and requested[arg1] and arg2 then ns.Fire("changed") end
+    elseif event == "NEW_RECIPE_LEARNED" then
+        AddRecipe(arg1)
+    elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" then
+        Soon(0.5, ReadWindow)
+    else
+        Soon(LOGIN_DELAY, Share)
+    end
+end)
