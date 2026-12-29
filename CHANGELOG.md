@@ -9,6 +9,7 @@ with `## Version` in [GuildManager.toc](GuildManager/GuildManager.toc).
   Claims reserve a quantity, and a fully claimed listing shows as pending until its owner marks
   it done or releases the claim. Prices are per item, in gold, silver and copper. Ranks that
   can create raids can post guild requests.
+- The market form has a square to drop an item in. It shows the icon and lights up while you drag.
 - Professions tab: every profession with its members below, and what each can make. Search for a
   recipe to see who can make it.
 - Setup wizard: checks that syncing works, reads your recipes, and sets your spec and who can

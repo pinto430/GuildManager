@@ -887,7 +887,7 @@ Test("the window works from creating a raid to replying to a request", function(
     Click(b, "Ask guild")
     assert(Shows(b, "New request") and Shows(b, "Guild request, such"), "request form")
     Equal(Box(b, "Optional"):GetText(), "For Onyxia's Lair", "note names the raid")
-    Box(b, "type an item"):SetText("Onyxia Scale Cloak")
+    Box(b, "type its name"):SetText("Onyxia Scale Cloak")
     Click(b, "Post")
     world.Run(3)
     Click(a, "Required items")
@@ -934,6 +934,18 @@ Test("the window works from creating a raid to replying to a request", function(
     for _, frame in ipairs(a.frames) do
         if frame.listingType and frame:IsVisible() then form = frame end
     end
+    assert(not form.slot.icon:IsShown() and not form.slot.glow:IsShown(), "empty slot")
+    a.cursor = { "item", 13510, "|cffffffff|Hitem:13510::|h[Flask of Titans]|h|r" }
+    a.Fire("CURSOR_CHANGED")
+    assert(form.slot.glow:IsShown(), "slot lights up while dragging")
+    form.slot._scripts.OnReceiveDrag(form.slot)
+    a.Fire("CURSOR_CHANGED")
+    Equal(form.itemBox:GetItem(), 13510, "item dropped in the slot")
+    assert(form.slot.icon:IsShown() and not form.slot.glow:IsShown(), "icon in the slot")
+    form.slot._scripts.OnEnter(form.slot)
+    form.slot._scripts.OnClick(form.slot, "RightButton")
+    assert(not form.slot.icon:IsShown(), "right-click empties it")
+    form.slot._scripts.OnEnter(form.slot)
     form.itemBox:SetText("Arcanite Bar")
     form.quantity:SetText("10")
     for index, amount in ipairs({ "12", "50", "" }) do form.price.boxes[index]:SetText(amount) end

@@ -366,8 +366,8 @@ function wow.NewWorld()
             StaticPopup_ShowCustomGenericConfirmation = function(data) data.callback() end,
             ChatFrameUtil = { GetActiveWindow = function() end,
                 SendTell = function(who) table.insert(client.whispers, who) end },
-            IsModifiedClick = function() return true end, GetCursorInfo = function() end,
-            ClearCursor = function() end, GetCursorPosition = function() return 5, 5 end,
+            IsModifiedClick = function() return true end, GetCursorInfo = function() return unpack(client.cursor or {}) end,
+            ClearCursor = function() client.cursor = nil end, GetCursorPosition = function() return 5, 5 end,
             C_Item = {
                 GetItemInfoInstant = function(link)
                     return tonumber(link:match("item:(%d+)")) or (link == "Flask of Titans" and 13510 or nil)

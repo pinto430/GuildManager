@@ -211,6 +211,7 @@ function UI.ItemBox(parent, width)
         self:SetText(name or "")
         self.itemID = itemID -- after SetText, which clears it
         self.itemName = name
+        if self.slot then self.slot:Refresh() end
     end
 
     function box:SetLink(link)
@@ -232,23 +233,78 @@ function UI.ItemBox(parent, width)
         return itemID, text
     end
 
-    local function TakeFromCursor()
+    -- Returns true if an item was being dragged.
+    function box:TakeFromCursor()
         local kind, _, link = GetCursorInfo()
-        if kind == "item" and link then
-            box:SetLink(link)
-            ClearCursor()
-        end
+        if kind ~= "item" or not link then return false end
+        self:SetLink(link)
+        ClearCursor()
+        return true
     end
 
     box:HookScript("OnTextChanged", function(self)
         if self.itemID and self:GetText() ~= self.itemName then
             self.itemID = nil
         end
+        if self.slot then self.slot:Refresh() end
     end)
-    box:SetScript("OnReceiveDrag", TakeFromCursor)
-    box:HookScript("OnMouseDown", TakeFromCursor)
+    box:SetScript("OnReceiveDrag", box.TakeFromCursor)
+    box:HookScript("OnMouseDown", box.TakeFromCursor)
     table.insert(itemBoxes, box)
     return box
+end
+
+-- A square to drop an item in, showing its icon. Fills in the given item box, and lights
+-- up while an item is being dragged. Right-click empties it.
+function UI.ItemSlot(parent, size, itemBox)
+    local slot = CreateFrame("Button", nil, parent)
+    slot:SetSize(size, size)
+    local background = slot:CreateTexture(nil, "BACKGROUND")
+    background:SetAllPoints()
+    background:SetAtlas("bags-item-slot64")
+    slot.icon = slot:CreateTexture(nil, "ARTWORK")
+    slot.icon:SetPoint("TOPLEFT", 3, -3)
+    slot.icon:SetPoint("BOTTOMRIGHT", -3, 3)
+    slot.glow = slot:CreateTexture(nil, "OVERLAY")
+    slot.glow:SetAllPoints()
+    slot.glow:SetTexture("Interface\\Buttons\\CheckButtonHilight")
+    slot.glow:SetBlendMode("ADD")
+    slot.glow:Hide()
+    slot:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    itemBox.slot = slot
+
+    function slot:Refresh()
+        local itemID, name = itemBox:GetItem()
+        self.icon:SetShown(name ~= nil)
+        if name then self.icon:SetTexture(UI.ItemIcon({ i = itemID })) end
+    end
+
+    local function UpdateGlow()
+        slot.glow:SetShown((GetCursorInfo()) == "item")
+    end
+    slot:RegisterEvent("CURSOR_CHANGED")
+    slot:SetScript("OnEvent", UpdateGlow)
+    slot:SetScript("OnShow", UpdateGlow)
+    slot:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    slot:SetScript("OnReceiveDrag", function() itemBox:TakeFromCursor() end)
+    slot:SetScript("OnClick", function(_, button)
+        if itemBox:TakeFromCursor() then return end
+        if button == "RightButton" then itemBox:SetItem(nil, "") end
+    end)
+    slot:SetScript("OnEnter", function()
+        local itemID, name = itemBox:GetItem()
+        if itemID then
+            UI.ShowItemTooltip(slot, { i = itemID })
+        elseif not name then
+            GameTooltip:SetOwner(slot, "ANCHOR_RIGHT")
+            GameTooltip:SetText("Drop an item here")
+            GameTooltip:AddLine("Drag it from your bags, or shift-click it.", 1, 1, 1, true)
+            GameTooltip:Show()
+        end
+    end)
+    slot:SetScript("OnLeave", GameTooltip_Hide)
+    slot:Refresh()
+    return slot
 end
 
 hooksecurefunc("HandleModifiedItemClick", function(link)
