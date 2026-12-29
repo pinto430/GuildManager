@@ -22,9 +22,10 @@ the game yet. See [First test in game](#first-test-in-game).
   recommended consumables for your spec. You see how many you have, bank included, and can
   ask the guild for what's missing.
 - **Permissions:** the guild master chooses which ranks can create raids.
-- **For sale** and **Requests:** post an item with quantity, price and note. Others reply
-  with how many they want or can supply.
-- **Guild:** every profession with its members below. Click a member for their recipes, or search
+- **Market:** guild requests (such as flasks for a raid), personal requests and items for sale, in a tab each and
+  marked as open, partly claimed or pending. Others claim how many they want or can supply,
+  first come first served. The owner marks a claim as done, or releases it.
+- **Professions:** every profession with its members below. Click a member for their recipes, or search
   for a recipe to see who can make it. Hover over a recipe for its reagents.
 - **Setup:** a short wizard the first time you open the window. It tests syncing and opens your
   professions so their recipes can be shared.
@@ -49,10 +50,11 @@ the game yet. See [First test in game](#first-test-in-game).
 - The guild master and any rank named Fire-Rabbit can always create raids. Until the guild
   master chooses others, so can the rank directly below them.
 - If a rank loses permission, its existing raids are hidden for everyone.
+- Guild requests come from ranks that can create raids. **Ask guild** on a raid you lead makes one.
 - Only the author can edit or cancel a post.
 - The game only lists recipes while a profession window is open, so everyone opens each of their
   professions once. Setup has a button for each. New recipes are added as they are learned.
-- Only members with the addon appear in the Guild tab, and drop off after 90 days without playing.
+- Only members with the addon appear in the Professions tab, and drop off after 90 days without playing.
 - Posts belong to a character, not an account.
 - Raids disappear 12 hours after they start, and listings after 14 days.
 - A raid is recorded if at least half the group is in the guild, and someone whose rank can

@@ -584,6 +584,76 @@ Test("history outlives the shared copy and its author's rank", function()
     Equal(#other.ns.History.List(), 1, "own copy")
 end)
 
+-- Market -----------------------------------------------------------------------
+
+Test("claims reserve items in order, and the owner settles them", function()
+    local world = wow.NewWorld()
+    local a, b, c = world.Join("Anna Stone"), world.Join("Bert Hill", { rank = 3 }), world.Join("Cora Lake")
+    world.Run(20)
+    local Market = a.ns.Market
+    local id = Market.Save(nil, { ty = "w", it = { i = 13510, n = "Flask", q = 10 }, pr = 0, n = "", g = true }).id
+    world.Run(3)
+    local function Get(client) return client.ns.Store.Get(id) end
+    Equal((Market.Status(Get(a))), "open", "new")
+    b.ns.Market.Claim(Get(b), 6, "")
+    world.Run(3)
+    local status, claimed = c.ns.Market.Status(Get(c))
+    Equal(status .. claimed, "part6", "partly claimed")
+    c.ns.Market.Claim(Get(c), 6, "")
+    world.Run(3)
+    local claims = Market.Claims(Get(a))
+    Equal(claims[1].name .. claims[1].given .. claims[2].name .. claims[2].given, "Bert Hill6Cora Lake4", "reserved")
+    Equal((b.ns.Market.Status(Get(b))), "pending", "all claimed")
+
+    b.ns.Market.Complete(Get(b), "Cora Lake")
+    Equal(Get(b).d.it.q, 10, "only the owner settles claims")
+    Market.Release(Get(a), "Bert Hill")
+    world.Run(3)
+    Equal(b.ns.Market.MyClaim(Get(b)), nil, "released")
+    Equal((select(2, c.ns.Market.Claims(Get(c)))), 4, "left after the release")
+    Market.Complete(Get(a), "Cora Lake")
+    world.Run(3)
+    Equal(Get(c).d.it.q, 4, "still needed")
+    Equal((c.ns.Market.Status(Get(c))), "open", "open again")
+    b.ns.Market.Claim(Get(b), 9, "")
+    world.Run(3)
+    Equal((Market.Status(Get(a))), "pending", "claiming again after a release")
+    Market.Complete(Get(a), "Bert Hill")
+    world.Run(3)
+    Equal(#c.ns.Market.Board().g, 0, "closed once everything is done")
+    AssertInSync(world)
+end)
+
+Test("the market sorts listings, and only some ranks post guild requests", function()
+    local world = wow.NewWorld()
+    local a, b = world.Join("Anna Stone"), world.Join("Bert Hill", { rank = 3 })
+    world.Run(20)
+    local function Post(client, listingType, name, isGuild)
+        world.Run(2)
+        return client.ns.Market.Save(nil, { ty = listingType, it = { n = name, q = 1 }, pr = 0, n = "", g = isGuild })
+    end
+    Post(a, "s", "Sword")
+    Post(b, "w", "Herbs", true)
+    local flask
+    Post(a, "w", "Potion", true)
+    flask = Post(a, "w", "Flask", true)
+    world.Run(2)
+    -- A changed addon could still set the flag.
+    b.ns.Store.Put("L", b.ns.Store.NewId(), nil,
+        { ty = "w", it = { n = "Gold", q = 1 }, pr = 0, n = "", g = true }, world.now + DAY)
+    world.Run(3)
+    b.ns.Market.Claim(b.ns.Store.Get(flask.id), 1, "")
+    world.Run(3)
+    local text, board = "", a.ns.Market.Board()
+    for _, key in ipairs({ "g", "w", "s" }) do
+        text = text .. key .. ":"
+        for _, listing in ipairs(board[key]) do text = text .. listing.d.it.n .. ";" end
+    end
+    Equal(text, "g:Potion;Flask;w:Gold;Herbs;s:Sword;", "newest first, pending last")
+    board = a.ns.Market.Board("sword")
+    Equal(#board.g + #board.w .. #board.s, "01", "search")
+end)
+
 -- Professions ------------------------------------------------------------------
 
 local ALCHEMY, HERBALISM = 171, 182
@@ -815,22 +885,68 @@ Test("the window works from creating a raid to replying to a request", function(
     assert(Shows(b, "Flask of Distilled Wisdom|r x1"), "priest consumables")
     assert(Shows(b, "Onyxia Scale Cloak"), "typed item was kept")
     Click(b, "Ask guild")
-    assert(Shows(b, "New request"), "request form")
+    assert(Shows(b, "New request") and Shows(b, "Guild request, such"), "request form")
+    Equal(Box(b, "Optional"):GetText(), "For Onyxia's Lair", "note names the raid")
     Box(b, "type an item"):SetText("Onyxia Scale Cloak")
     Click(b, "Post")
     world.Run(3)
-    Click(a, "Requests")
-    world.Run(1)
-    assert(Shows(a, "Requested by Bert Hill"), "Anna sees the request")
+    Click(a, "Required items")
+    Click(a, "Ask guild") -- as the raid's leader
+    Click(a, "Post")
+    world.Run(3)
+    assert(Shows(b, "Guild requests (1)") and Shows(b, "Requests (1)"), "counts on the tabs")
+    assert(Shows(b, "Requested by Bert Hill") and not Shows(b, "Guild request by"), "one kind per tab")
+    assert(Shows(a, "Guild request by Anna Stone"), "guild request")
+    Click(a, "Requests (1)")
+    local function OpenListing(client, author)
+        for _, frame in ipairs(client.frames) do
+            local listing = frame.item
+            if listing and listing.k == "L" and listing.a == author and frame:IsVisible() then
+                frame._scripts.OnClick(frame)
+                return
+            end
+        end
+        error("no listing by " .. author, 2)
+    end
+    OpenListing(a, "Bert Hill")
+    assert(Shows(a, "Requested by Bert Hill") and not Shows(a, "Pending"), "Anna sees the request")
     Click(a, "I can help")
     world.Run(3)
-    assert(Shows(b, "Anna Stone x"), "Bert sees the offer")
-    Click(b, "Close listing")
+    assert(Shows(a, "you claimed 2") and Shows(b, "Anna Stone x2"), "both see the claim")
+    assert(Shows(a, "Pending") and Shows(b, "Pending"), "pending")
+    Click(b, "Release")
     world.Run(3)
-    assert(Shows(a, "No open requests."), "request closed")
+    assert(not Shows(a, "Pending") and Shows(a, "I can help"), "released")
+    Click(a, "I can help")
+    world.Run(3)
+    Click(b, "Done")
+    world.Run(3)
+    assert(Shows(a, "No open requests."), "request done")
+    Click(a, "Guild requests (1)")
+    Click(a, "Close listing")
+    world.Run(3)
+    Click(b, "Guild requests")
+    assert(Shows(b, "The guild needs nothing right now."), "guild request closed")
     Click(a, "For sale")
     Click(a, "Sell something")
+    assert(not Shows(a, "Guild request, such"), "not for sales")
+    local form
+    for _, frame in ipairs(a.frames) do
+        if frame.listingType and frame:IsVisible() then form = frame end
+    end
+    form.itemBox:SetText("Arcanite Bar")
+    form.quantity:SetText("10")
+    for index, amount in ipairs({ "12", "50", "" }) do form.price.boxes[index]:SetText(amount) end
+    Click(a, "Post")
+    world.Run(3)
+    Click(b, "For sale (1)")
+    assert(Shows(b, "|cffffd70012g|r |cffc7c7cf50s|r each"), "price in the list")
+    assert(Shows(b, "|cffffd700125g|r"), "price of all")
+    Click(a, "Edit")
+    Equal(form.price.boxes[1]:GetText() .. "/" .. form.price.boxes[2]:GetText() .. "/"
+        .. form.price.boxes[3]:GetText(), "12/50/", "price when editing")
     Click(a, "Back")
+    Click(a, "Close listing")
     Click(a, "Raids")
     Click(a, "Edit")
     Click(a, "Back")
@@ -868,7 +984,7 @@ Test("the window works from creating a raid to replying to a request", function(
     world.Run(3)
     assert(Shows(b, "No past raids yet."), "record deleted")
     -- Guild
-    Click(b, "Guild")
+    Click(b, "Professions")
     world.spells = { [17627] = "Flask of Distilled Wisdom", [17628] = "Flask of Supreme Power",
         [20015] = "Enchant Cloak" }
     Learn(a, { { line = ALCHEMY, name = "Alchemy", rank = 300, recipes = { [17627] = true, [17628] = true } },
@@ -883,7 +999,7 @@ Test("the window works from creating a raid to replying to a request", function(
     assert(Shows(b, "-  Alchemy") and Shows(b, "2 members"), "headings")
     Click(b, "Setup")
     assert(Shows(b, "step 1 of 3"), "setup again")
-    Click(b, "Guild") -- a tab closes it
+    Click(b, "Professions") -- a tab closes it
     assert(Shows(b, "share your recipes for: Enchanting"), "own reminder")
     OpenWindow(world, a, 1)
     OpenWindow(world, b, 1)

@@ -1,4 +1,4 @@
--- Guild tab: every profession with its members below, and the recipes of the selected one.
+-- Professions tab: every profession with its members below, and the recipes of the selected one.
 local _, ns = ...
 
 local UI, Professions, Permissions = ns.UI, ns.Professions, ns.Permissions

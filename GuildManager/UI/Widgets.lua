@@ -44,6 +44,39 @@ function UI.NumberBox(parent, width, digits)
     return box
 end
 
+-- Gold, silver and copper boxes for one amount.
+function UI.MoneyBox(parent)
+    local money = CreateFrame("Frame", nil, parent)
+    money:SetSize(220, 20)
+    local coins, x = { { "gold", 60, 6 }, { "silver", 28, 2 }, { "copper", 28, 2 } }, 0
+    local boxes = {}
+    for index, coin in ipairs(coins) do
+        local box = UI.NumberBox(money, coin[2], coin[3])
+        box:SetPoint("LEFT", x, 0)
+        local icon = money:CreateTexture(nil, "ARTWORK")
+        icon:SetSize(14, 14)
+        icon:SetPoint("LEFT", box, "RIGHT", 3, 0)
+        icon:SetAtlas("coin-" .. coin[1])
+        box:SetScript("OnTabPressed", function() boxes[index % #boxes + 1]:SetFocus() end)
+        boxes[index] = box
+        x = x + coin[2] + 30
+    end
+    money.boxes = boxes
+
+    function money:GetCopper()
+        return boxes[1]:GetNumber() * 10000 + boxes[2]:GetNumber() * 100 + boxes[3]:GetNumber()
+    end
+
+    -- Coins that are 0 stay empty.
+    function money:SetCopper(copper)
+        local amounts = { math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100 }
+        for index, amount in ipairs(amounts) do
+            boxes[index]:SetText(amount > 0 and ("%d"):format(amount) or "")
+        end
+    end
+    return money
+end
+
 -- options: list of { key, name }, or { title } for a heading. Long lists scroll.
 function UI.Dropdown(parent, width, options, onChange)
     local dropdown = CreateFrame("DropdownButton", nil, parent, "WowStyle1DropdownTemplate")

@@ -5,7 +5,11 @@ with `## Version` in [GuildManager.toc](GuildManager/GuildManager.toc).
 
 ## 0.4.0 - unreleased
 
-- Guild tab: every profession with its members below, and what each can make. Search for a
+- Market tab: replaces For sale and Requests, and adds guild requests. Each has its own inner tab.
+  Claims reserve a quantity, and a fully claimed listing shows as pending until its owner marks
+  it done or releases the claim. Prices are per item, in gold, silver and copper. Ranks that
+  can create raids can post guild requests.
+- Professions tab: every profession with its members below, and what each can make. Search for a
   recipe to see who can make it.
 - Setup wizard: checks that syncing works, reads your recipes, and sets your spec and who can
   create raids. It opens the first time, and from the Setup button or `/gman setup`.

@@ -1,10 +1,10 @@
--- Main window: tabs for raids, sales, requests and guild members, with the sync status below.
+-- Main window: tabs for raids, the market and professions, with the sync status below.
 local _, ns = ...
 
 local UI = ns.UI
 
 local WIDTH, HEIGHT = 800, 590
-local RAIDS, SALES, REQUESTS, GUILD = 1, 2, 3, 4
+local RAIDS, MARKET, PROFESSIONS = 1, 2, 3
 
 local window
 local refreshPending = false
@@ -64,9 +64,8 @@ local function CreateWindow()
 
     frame.panes = {
         [RAIDS] = ns.CreateRaidPane(frame),
-        [SALES] = ns.CreateMarketPane(frame, "s"),
-        [REQUESTS] = ns.CreateMarketPane(frame, "w"),
-        [GUILD] = ns.CreateProfessionPane(frame),
+        [MARKET] = ns.CreateMarketPane(frame),
+        [PROFESSIONS] = ns.CreateProfessionPane(frame),
     }
     for _, pane in ipairs(frame.panes) do
         pane:SetAllPoints(frame.Inset)
@@ -80,7 +79,7 @@ local function CreateWindow()
     frame.noGuild = UI.Label(frame, "Join a guild to plan raids and trade with its members.", "GameFontDisable")
     frame.noGuild:SetPoint("CENTER")
 
-    local tabs = UI.Tabs(frame, { "Raids", "For sale", "Requests", "Guild" }, "PanelTabButtonTemplate", function()
+    local tabs = UI.Tabs(frame, { "Raids", "Market", "Professions" }, "PanelTabButtonTemplate", function()
         setupOpen = false
         Refresh()
     end)
@@ -138,12 +137,12 @@ function ns.OpenSetup()
     Refresh()
 end
 
--- Opens the Requests tab with a new request for this item filled in.
-function ns.OpenRequestForm(item)
+-- Opens the Market tab with a new request for this item filled in.
+function ns.OpenRequestForm(preset)
     local frame = GetWindow()
     setupOpen = false
-    PanelTemplates_SetTab(frame, REQUESTS)
-    frame.panes[REQUESTS]:Edit(nil, item)
+    PanelTemplates_SetTab(frame, MARKET)
+    frame.panes[MARKET]:Edit("w", nil, preset)
     frame:Show()
     Refresh()
 end

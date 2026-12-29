@@ -125,48 +125,56 @@ local function UpdateRosterRow(pane)
     end
 end
 
-local function CreateNeedRow(row)
-    row.icon = row:CreateTexture(nil, "ARTWORK")
-    row.icon:SetSize(24, 24)
-    row.icon:SetPoint("LEFT", 6, 0)
-    row.request = UI.Button(row, "Ask guild", 80, function()
-        local item = row.item
-        ns.OpenRequestForm({ i = item.i, n = item.n, q = row.missing })
-    end)
-    row.request:SetPoint("RIGHT", -4, 0)
-    row.have = UI.Label(row, "", "GameFontHighlightSmall")
-    row.have:SetPoint("RIGHT", row.request, "LEFT", -8, 0)
-    row.have:SetWidth(120)
-    row.name = UI.Label(row, "", "GameFontHighlight")
-    row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
-    row.name:SetPoint("RIGHT", row.have, "LEFT", -6, 0)
-    row.name:SetWordWrap(false)
-    row:SetScript("OnEnter", function() UI.ShowItemTooltip(row, row.item) end)
-    row:SetScript("OnLeave", GameTooltip_Hide)
+local function CreateNeedRow(pane)
+    return function(row)
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.icon:SetSize(24, 24)
+        row.icon:SetPoint("LEFT", 6, 0)
+        -- The leader asks on behalf of the raid, everyone else for themselves.
+        row.request = UI.Button(row, "Ask guild", 80, function()
+            local item, raid = row.item, pane.raid
+            ns.OpenRequestForm({
+                item = { i = item.i, n = item.n, q = math.max(1, row.missing) },
+                note = "For " .. raid.d.t, isGuild = Raids.IsMine(raid),
+            })
+        end)
+        row.request:SetPoint("RIGHT", -4, 0)
+        row.have = UI.Label(row, "", "GameFontHighlightSmall")
+        row.have:SetPoint("RIGHT", row.request, "LEFT", -8, 0)
+        row.have:SetWidth(120)
+        row.name = UI.Label(row, "", "GameFontHighlight")
+        row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
+        row.name:SetPoint("RIGHT", row.have, "LEFT", -6, 0)
+        row.name:SetWordWrap(false)
+        row:SetScript("OnEnter", function() UI.ShowItemTooltip(row, row.item) end)
+        row:SetScript("OnLeave", GameTooltip_Hide)
+    end
 end
 
-local function UpdateNeedRow(row, item)
-    -- Section headings share the list with items.
-    row.icon:SetShown(not item.heading)
-    if item.heading then
-        row.name:SetText("|cffffd100" .. item.heading .. "|r")
-        row.have:SetText("")
-        row.request:Hide()
-        return
+local function UpdateNeedRow(pane)
+    return function(row, item)
+        -- Section headings share the list with items.
+        row.icon:SetShown(not item.heading)
+        if item.heading then
+            row.name:SetText("|cffffd100" .. item.heading .. "|r")
+            row.have:SetText("")
+            row.request:Hide()
+            return
+        end
+        row.icon:SetTexture(UI.ItemIcon(item))
+        row.name:SetText(("%s x%d"):format(UI.ItemName(item), item.q))
+        if not item.i then
+            -- Typed by hand, so there's no item to count.
+            row.missing = item.q
+            row.have:SetText("|cff888888Check yourself|r")
+        else
+            local count = C_Item.GetItemCount(item.i, true)
+            row.missing = math.max(0, item.q - count)
+            row.have:SetText(("%sYou have %d / %d|r"):format(
+                row.missing == 0 and "|cff40ff40" or "|cffff4040", count, item.q))
+        end
+        row.request:SetShown(row.missing > 0 or Raids.IsMine(pane.raid))
     end
-    row.icon:SetTexture(UI.ItemIcon(item))
-    row.name:SetText(("%s x%d"):format(UI.ItemName(item), item.q))
-    if not item.i then
-        -- Typed by hand, so there's no item to count.
-        row.missing = item.q
-        row.have:SetText("|cff888888Check yourself|r")
-    else
-        local count = C_Item.GetItemCount(item.i, true)
-        row.missing = math.max(0, item.q - count)
-        row.have:SetText(("%sYou have %d / %d|r"):format(
-            row.missing == 0 and "|cff40ff40" or "|cffff4040", count, item.q))
-    end
-    row.request:SetShown(row.missing > 0)
 end
 
 -- Specs grouped by class, with the player's own class first.
@@ -305,7 +313,7 @@ local function CreateDetail(parent, pane)
     detail.roster = UI.List(body, 24, CreateRosterRow(pane), UpdateRosterRow(pane))
     detail.roster:SetPoint("TOPLEFT", 4, -4)
     detail.roster:SetPoint("BOTTOMRIGHT", -4, 4)
-    detail.items = UI.List(body, 32, CreateNeedRow, UpdateNeedRow)
+    detail.items = UI.List(body, 32, CreateNeedRow(pane), UpdateNeedRow(pane))
     detail.items:SetAllPoints(detail.roster)
     detail.spec = UI.Dropdown(detail, 170, SpecOptions(), function(key)
         Profiles.RememberSpec(key)

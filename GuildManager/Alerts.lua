@@ -26,6 +26,9 @@ local function DescribeNew(record)
     if record.k == "R" then
         return ("%s is planning %s, %s."):format(record.a, data.t, ns.FormatRaidTime(data.s))
     elseif record.k == "L" then
+        if ns.Market.IsGuildRequest(record) then
+            return ("Guild request from %s: %s x%d."):format(record.a, data.it.n, data.it.q)
+        end
         local action = data.ty == "s" and "is selling" or "is looking for"
         return ("%s %s %s x%d."):format(record.a, action, data.it.n, data.it.q)
     end
@@ -35,7 +38,7 @@ local function DescribeNew(record)
         return ("%s answered for %s: %s, %s."):format(record.a, parent.d.t,
             ns.Raids.STATUS_NAMES[data.st], ns.Raids.Role(data.ro).name)
     end
-    return ("%s replied about %s (x%d)."):format(record.a, parent.d.it.n, data.q)
+    return ("%s claimed %s x%d. See the Market tab."):format(record.a, parent.d.it.n, data.q)
 end
 
 function ns.FormatTime(timestamp)
