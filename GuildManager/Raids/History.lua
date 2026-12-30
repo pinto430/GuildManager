@@ -276,11 +276,9 @@ local AnySecret = ns.AnySecret
 
 -- The map number and name of the raid we are in, or nil.
 local function RaidMap()
-    local title, instanceType, _, _, _, _, _, map = GetInstanceInfo()
-    if AnySecret(title, instanceType, map) or instanceType ~= "raid" then return nil end
-    return map, title
+    local here = ns.InstanceHere()
+    if here and here.type == "raid" then return here.map, here.name end
 end
-History.RaidHere = RaidMap
 
 local function SortedMembers(run)
     local list = {}

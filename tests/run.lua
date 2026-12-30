@@ -585,13 +585,18 @@ end
 -- A boss fight with numbers in the game's meter. sources: { [type] = { { member, amount, spells } } }.
 local function Fight(world, client, id, seconds, success, sources)
     client.inCombat = true
-    client.Fire("ENCOUNTER_START", id, "Boss " .. id, 1, 10)
+    if success then client.Fire("ENCOUNTER_START", id, "Boss " .. id, 1, 10) end
     local lists = {}
     for kind, list in pairs(sources) do
         lists[kind] = {}
         for _, entry in ipairs(list) do
             table.insert(lists[kind], { sourceGUID = entry[1] and "Player-" .. entry[1], name = "?", totalAmount = entry[2],
-                classFilename = entry[1] and "WARRIOR" or "", spells = entry[3] })
+                classFilename = entry[1] and "WARRIOR" or "", spells = entry[3],
+                deathRecapID = entry.recap or 0, deathTimeSeconds = entry.at or -1 })
+            if entry.enemy then
+                local source = lists[kind][#lists[kind]]
+                source.name, source.sourceCreatureID = entry.enemy, #lists[kind]
+            end
         end
     end
     table.insert(client.meter, { sessionID = #client.meter + 1, name = "Boss " .. id, durationSeconds = seconds,
@@ -599,7 +604,21 @@ local function Fight(world, client, id, seconds, success, sources)
     client.Fire("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, #client.meter)
     client.Fire("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, 0)
     world.Run(seconds)
-    client.Fire("ENCOUNTER_END", id, "Boss " .. id, 1, 10, success)
+    if success then client.Fire("ENCOUNTER_END", id, "Boss " .. id, 1, 10, success) end
+end
+
+-- A fight without a boss.
+local function Trash(world, client, seconds, sources)
+    Fight(world, client, "x", seconds, nil, sources)
+end
+
+local function EnterDungeon(world, clients)
+    EnterRaid(world, clients)
+    for _, client in ipairs(clients) do
+        client.raid.kind, client.raid.map, client.raid.name = "party", 289, "Scholomance"
+        client.Fire("PLAYER_ENTERING_WORLD")
+    end
+    world.Run(2)
 end
 
 local function Drop(client, encounter, key, item, winner)
@@ -764,7 +783,7 @@ Test("the player can start and stop the combat log", function()
     a.ns.SetSetting("recordCombatLog", true)
     EnterRaid(world, { a }, a)
     Equal(a.logging, true, "automatic")
-    Equal(CombatLog.StopsItself(), true, "stops itself")
+    Equal(CombatLog.StopsAfter(), "raid", "stops itself")
     CombatLog.SetRecording(false)
     LeaveRaid(a)
     world.Run(30)
@@ -841,6 +860,102 @@ Test("stats of boss fights are copied from the game's meter after combat", funct
     world.Run(60)
     Equal(#Fights.List(), 150, "limit")
     Equal(Fights.List()[149].n .. Fights.List()[150].n, "Boss 9Boss 7", "kills are kept longest")
+end)
+
+Test("dungeon runs keep their bosses and trash together", function()
+    local world = wow.NewWorld()
+    local a, b = world.Join("Anna Stone"), world.Join("Bert Hill")
+    world.Run(20)
+    local Fights = a.ns.Fights
+    Trash(world, a, 10, { [0] = { { "Anna Stone", 500 } } })
+    a.inCombat = false
+    world.Run(20)
+    Equal(#Fights.List(), 0, "nothing outside")
+
+    EnterDungeon(world, { a, b })
+    local function Rest()
+        a.inCombat = false
+        a.Fire("PLAYER_REGEN_ENABLED")
+        world.Run(15)
+    end
+    Trash(world, a, 20, { [0] = { { "Anna Stone", 1000 }, { "Bert Hill", 3000 } } })
+    a.Fire("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, #a.meter)
+    Rest()
+    a.Fire("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, #a.meter) -- a late update of a fight we have
+    Trash(world, a, 10, { [0] = { { "Bert Hill", 500 } } })
+    Rest()
+    Fight(world, a, 21, 60, 0, { [0] = { { "Anna Stone", 6000 } } })
+    a.Fire("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, #a.meter) -- still the boss's
+    Rest()
+    Fight(world, a, 21, 50, 1, { [0] = { { "Anna Stone", 10000 } }, [9] = { { "Bert Hill", 0 } } })
+    Rest()
+    local run = Fights.Runs("dungeon")[1]
+    Equal(#Fights.Runs("all") .. #Fights.Runs("raid"), "10", "one run, not a raid")
+    Equal(run.z .. run.kills .. run.wipes .. #run.fights, "Scholomance113", "the run")
+    local trash = run.fights[3]
+    Equal(trash.n .. " " .. trash.l .. " " .. Fights.Total(trash, "d"), "Trash 30 4500", "trash is added up")
+    Equal(trash.p[1].c, "WARRIOR", "party members are known")
+    local whole = Fights.Whole(run)
+    Equal(whole.l .. " " .. Fights.Total(whole, "d") .. " " .. Fights.Total(whole, "x"), "140 20500 1", "whole run")
+    Equal(Fights.Table(whole, "d")[1].ofBest, nil, "only bosses compare")
+    Equal(Fights.Total(trash, "d"), 4500, "adding up changes nothing")
+
+    Fight(world, a, 21, 40, 1, { [0] = { { "Anna Stone", 10000 } } })
+    Rest()
+    Equal(#Fights.Runs("all"), 2, "killing the same boss again is a new run")
+    Fights.RemoveRun(Fights.Runs("all")[2])
+    Equal(#Fights.List(), 1, "deleted together")
+    world.now = world.now + 3 * 3600
+    Trash(world, a, 10, { [0] = { { "Anna Stone", 500 } } })
+    Rest()
+    Equal(#Fights.Runs("all"), 2, "much later")
+
+    -- Difficulties don't compare, and raids have their own room
+    a.raid.difficulty = 2
+    Fight(world, a, 21, 40, 0, { [0] = { { "Anna Stone", 10000 } } })
+    Rest()
+    Equal(Fights.Table(Fights.List()[1], "d")[1].ofBest, nil, "another difficulty")
+    a.raid.difficulty, a.raid.kind, a.raid.map, a.raid.name = 1, nil, 900, "Barrow Deeps"
+    for _ = 1, 160 do a.Fire("ENCOUNTER_END", 9, "Boss 9", 1, 10, 0) end
+    a.inCombat = false
+    world.Run(60)
+    Equal(#Fights.List(), 153, "150 of the raid, and the dungeons")
+    table.insert(a.ns.db.fights, 1, { e = 1, n = "Old", z = "Barrow Deeps", at = 1000, k = true, l = 5, p = {} })
+    table.insert(a.ns.db.fights, 2, { e = 2, n = "Old", z = "Barrow Deeps", at = 2000, k = true, l = 5, p = {} })
+    local runs = Fights.Runs("raid")
+    Equal(#runs .. runs[2].kills, "22", "fights saved by 0.6.0 are grouped by time")
+    Equal(Fights.RunDuring("Barrow Deeps", 990, 1500).id, 1000, "found by the time of a raid")
+    Equal(Fights.RunDuring("Barrow Deeps", 5000, 6000), nil, "no such raid")
+end)
+
+Test("the combat log is recorded in dungeons, if chosen", function()
+    local world = wow.NewWorld()
+    local a = world.Join("Anna Stone")
+    world.Run(20)
+    a.ns.SetSetting("recordCombatLog", true)
+    EnterDungeon(world, { a })
+    LeaveRaid(a)
+    world.Run(400)
+    a.logging = false
+    a.raid = { map = 289, name = "Scholomance", kind = "party", members = { { name = "Anna Stone" } } }
+    a.Fire("PLAYER_ENTERING_WORLD")
+    world.Run(2)
+    Equal(a.logging, false, "raids only")
+    a.ns.SetSetting("recordDungeonLog", true)
+    Equal(a.logging, true, "turned on inside")
+    Equal(a.ns.CombatLog.StopsAfter(), "dungeon", "stops itself")
+    a.ns.SetSetting("recordCombatLog", false)
+    Equal(a.logging, true, "the raid setting doesn't matter here")
+    LeaveRaid(a)
+    world.Run(400)
+    Equal(a.logging, false, "stopped after leaving")
+    EnterRaid(world, { a }, a)
+    Equal(a.logging, false, "not in raids")
+    LeaveRaid(a)
+    a.ns.db.startedLog, a.logging = true, true -- saved by 0.6.0
+    Equal(a.ns.CombatLog.StopsAfter(), "raid", "old save")
+    a.ns.CombatLog.Check()
+    Equal(a.logging, false, "stopped")
 end)
 
 Test("the combat log is recorded in raids and then stopped", function()
@@ -1764,6 +1879,10 @@ Test("logs and exports work from the window", function()
     Click(a, "Change log link")
     world.Run(3)
     assert(Shows(a, "Add log link") and not Shows(b, "Copy log link"), "removed")
+    assert(Shows(a, "Stats") and not Shows(b, "Stats"), "only for those who have some")
+    Click(a, "Stats")
+    world.Run(1)
+    assert(Shows(a, "1 kill in") and Shows(a, "Raids"), "the raid's own stats")
 end)
 
 Test("the window warns about lockouts and shows the reset", function()
@@ -1988,7 +2107,7 @@ Test("the logging view records and shows boss fights", function()
     Click(a, "Close setup")
     world.Run(1)
     Click(a, "Logging")
-    assert(Shows(a, "The combat log is off.") and Shows(a, "No boss fights yet."), "empty")
+    assert(Shows(a, "The combat log is off.") and Shows(a, "No fights yet."), "empty")
     Click(a, "Start recording")
     world.Run(1)
     Equal(a.logging, true, "started")
@@ -2013,13 +2132,44 @@ Test("the logging view records and shows boss fights", function()
             frame._scripts.OnClick(frame)
         end
     end
-    Equal(a.ns.db.recordCombatLog, true, "automatic")
+    Equal(a.ns.db.recordCombatLog and a.ns.db.recordDungeonLog, true, "automatic")
 
     EnterRaid(world, { a }, a)
     Fight(world, a, 7, 100, 1, { [0] = { { "Anna Stone", 50000, { { spellID = 5, totalAmount = 50000 } } } },
         [9] = { { "Anna Stone", 0 } } })
     a.inCombat = false
     world.Run(10)
+    Trash(world, a, 20, { [0] = { { "Anna Stone", 10000 } } })
+    a.inCombat = false
+    world.Run(20)
+    local function ClickRow(isRow)
+        for _, frame in ipairs(a.frames) do
+            if frame.item and frame.item.run and frame:IsVisible() and isRow(frame.item) then
+                return frame._scripts.OnClick(frame)
+            end
+        end
+        error("no such row", 2)
+    end
+    local function IsRun(item) return not item.fight end
+    assert(Shows(a, "1 kill in 2:00, 500 damage per second, 1 death") and Shows(a, "Trash"), "whole run")
+    ClickRow(IsRun)
+    world.Run(1)
+    assert(not Shows(a, "Trash") and Shows(a, "+  Barrow Deeps"), "closed")
+    ClickRow(IsRun)
+    world.Run(1)
+    assert(Shows(a, "-  Barrow Deeps"), "opened")
+    ClickRow(function(item) return item.fight and item.fight.tr end)
+    world.Run(1)
+    assert(Shows(a, "All trash in 0:20"), "trash")
+    Choose(a, "Dungeons")
+    world.Run(1)
+    assert(Shows(a, "No fights yet."), "no dungeons")
+    Click(a, "Raids")
+    world.Run(1)
+    Click(a, "Raid logs")
+    world.Run(1)
+    ClickRow(function(item) return item.fight and item.fight.e == 7 end)
+    world.Run(1)
     assert(Shows(a, "Boss 7") and Shows(a, "1:40") and Shows(a, "500 damage per second, 1 death"), "fight")
     assert(Shows(a, "50.0K") and Shows(a, "100%"), "row")
     for _, frame in ipairs(a.frames) do
@@ -2032,8 +2182,128 @@ Test("the logging view records and shows boss fights", function()
     Click(a, "Export")
     Click(a, "Delete")
     world.Run(1)
-    assert(Shows(a, "No boss fights yet."), "deleted")
+    assert(Shows(a, "0 kills in 0:20") and Shows(a, "Trash"), "one deleted")
+    Click(a, "Delete")
+    world.Run(1)
+    assert(Shows(a, "No fights yet."), "run deleted")
     LeaveRaid(a)
+end)
+
+-- A spell in the game's meter, by or against a unit.
+local function Spell(id, amount, unit, avoidable, class)
+    return { spellID = id, totalAmount = amount, isAvoidable = avoidable or false,
+        combatSpellDetails = { unitName = unit, unitClassFilename = class or "" } }
+end
+
+local function Hit(event, name, amount, left, at, caster)
+    return { event = event, spellName = name, amount = amount, currentHP = left, timestamp = at, sourceName = caster }
+end
+
+Test("fights keep what hurt the group, damage by target and causes of death", function()
+    local world = wow.NewWorld()
+    world.spells = { [11] = "Shadow Bolt", [12] = "Void Zone" }
+    local a, b = world.Join("Anna Stone"), world.Join("Bert Hill")
+    world.Run(20)
+    local Fights = a.ns.Fights
+    EnterDungeon(world, { a, b })
+    a.env.ACTION_ENVIRONMENTAL_DAMAGE_FALLING = "Falling"
+    a.recaps[1] = { Hit("SPELL_DAMAGE", "Shadow Bolt", 900, 500, 1000.5, "Gandling"),
+        Hit("SWING_DAMAGE", nil, 300, 800, 999, "Rat"), }
+    for index = 3, 9 do a.recaps[1][index] = Hit("SWING_DAMAGE", nil, 1, 900, 990, "Rat") end
+    a.recaps[2] = { Hit("ENVIRONMENTAL_DAMAGE", nil, 5000, 2000, 1010) }
+    a.recaps[2][1].environmentalType = "Falling"
+    local function Sources()
+        return {
+            [0] = { { "Anna Stone", 6000 }, { "Bert Hill", 4000 } },
+            [4] = { { "Bert Hill", 700, { Spell(20, 700) } } },
+            [7] = { { "Anna Stone", 1500, { Spell(11, 1000, "Gandling"), Spell(1, 500, "Rat") } },
+                { "Bert Hill", 1500, { Spell(12, 1200, "Gandling", true), Spell(1, 300, "Gandling") } } },
+            [8] = { { "Bert Hill", 1200, { Spell(12, 1200, "Gandling", true) } } },
+            [9] = { { "Bert Hill", 0, recap = 2, at = 65.4 }, { "Anna Stone", 0, recap = 1, at = 30 }, { "Anna Stone", 0 } },
+            [10] = { { nil, 7000, { Spell(5, 4000, "Anna", false, "WARRIOR"), Spell(6, 1000, "Anna", false, "WARRIOR"),
+                Spell(5, 2000, "Bert") }, enemy = "Gandling" },
+                { nil, 1000, {}, enemy = "Rat" }, { nil, 2000, { Spell(5, 2000, "Bert") }, enemy = "Rat" } },
+        }
+    end
+    local function Rest()
+        a.inCombat = false
+        a.Fire("PLAYER_REGEN_ENABLED")
+        world.Run(15)
+    end
+    Fight(world, a, 7, 100, 1, Sources())
+    Rest()
+    local fight = Fights.List()[1]
+    Equal(Fights.Total(fight, "a") .. " " .. Fights.Total(fight, "o"), "700 1200", "absorbs and avoidable damage")
+    Equal(Fights.Spells(Fights.Table(fight, "o")[1].player, "o")[1].id, 12, "from which ability")
+    Equal(fight.p[1].source, nil, "nothing of the game's is kept")
+
+    local rows = Fights.Hurt(fight)
+    Equal(rows[1].spell.i .. tostring(rows[1].spell.o) .. rows[1].value .. rows[1].share, "12true12000.4", "worst spell")
+    Equal(rows[3].spell.i .. "," .. rows[3].spell.u .. "," .. rows[3].value, "1,,800", "several enemies")
+    rows = Fights.Targets(fight)
+    Equal(#rows .. rows[1].enemy.n .. rows[1].share .. rows[2].enemy.n .. rows[2].value, "2Gandling0.7Rat3000", "targets")
+    Equal(rows[1].enemy.p[1].n .. rows[1].enemy.p[1].a .. rows[1].enemy.p[1].c, "Anna5000WARRIOR", "who hit it")
+
+    rows = Fights.Deaths(fight)
+    Equal(#rows .. rows[1].death.n .. rows[1].death.t, "3Anna Stone30", "first death")
+    local hits = rows[1].death.h
+    Equal(#hits .. hits[1].n .. hits[1].u .. hits[1].a .. " " .. hits[1].l, "5Shadow BoltGandling900 25", "deadly hit")
+    Equal(hits[2].n .. hits[2].b, "Melee1.5", "the one before")
+    Equal(rows[2].death.h[1].n .. rows[2].death.t, "Falling65", "no attacker")
+    Equal(#rows[3].death.h, 0, "no recap")
+    local text = Fights.Export(fight)
+    assert(text:find("Gandling,7000", 1, true) and text:find("Void Zone,Gandling,1200,Yes", 1, true), "export")
+    assert(text:find("Anna Stone,Boss 7,30,Shadow Bolt,Gandling,900", 1, true), "export of deaths")
+
+    for _ = 1, 5 do
+        Trash(world, a, 10, Sources())
+        Rest()
+    end
+    local run = Fights.Runs("all")[1]
+    local trash = run.fights[2]
+    Equal(#trash.y .. tostring(trash.y[1].t) .. Fights.Total(trash, "x"), "10nil15", "trash keeps some deaths")
+    Equal(Fights.Targets(trash)[1].value .. " " .. Fights.Hurt(trash)[1].value, "35000 6000", "trash is added up")
+    local whole = Fights.Whole(run)
+    Equal(Fights.Targets(whole)[1].value .. " " .. Fights.Hurt(whole)[1].value, "42000 7200", "whole run")
+    Equal(#Fights.Deaths(whole) .. whole.y[1].f.n, "13Boss 7", "and its deaths")
+    Equal(fight.g[1].a .. " " .. fight.w[1].a, "7000 1200", "adding up changes nothing")
+
+    a.env.SlashCmdList.GUILDMANAGER("")
+    Click(a, "Close setup")
+    Click(a, "Logging")
+    world.Run(1)
+    local function Hover()
+        for _, frame in ipairs(a.frames) do
+            if frame.cells and frame.item and frame:IsVisible() then frame._scripts.OnEnter(frame) end
+        end
+    end
+    Choose(a, "Damage by target")
+    assert(Shows(a, "Enemy") and Shows(a, "Gandling") and Shows(a, "42.0K"), "targets")
+    Hover()
+    Choose(a, "What hurt us")
+    assert(Shows(a, "Void Zone") and Shows(a, "Yes"), "spells")
+    Hover()
+    Choose(a, "Causes of death")
+    assert(Shows(a, "Shadow Bolt, Gandling") and Shows(a, "0:30") and Shows(a, "Shows 13 of 18 deaths"), "deaths")
+    Hover()
+    for _, frame in ipairs(a.frames) do
+        if frame.item and frame.item.fight == fight and frame:IsVisible() then
+            frame._scripts.OnClick(frame)
+            break
+        end
+    end
+    world.Run(1)
+    assert(not Shows(a, "of 18 deaths") and Shows(a, "1:05"), "deaths of one fight")
+    Hover()
+    Choose(a, "Damage by target")
+    Hover()
+    fight.w, fight.g, fight.y = nil, nil, nil -- saved before these existed
+    Choose(a, "Causes of death")
+    assert(Shows(a, "saved without causes of death"), "older fight")
+    Choose(a, "What hurt us")
+    assert(Shows(a, "no spells that hurt"), "older fight's spells")
+    Choose(a, "Absorbs")
+    assert(Shows(a, "700"), "absorbs")
 end)
 
 Test("quest items can be requested", function()
@@ -2167,6 +2437,9 @@ Test("someone without a guild gets a message, not an error", function()
     a.env.SlashCmdList.GUILDMANAGER("")
     world.Run(1)
     assert(Shows(a, "Join a guild"), "message")
+    Click(a, "Logging")
+    world.Run(1)
+    assert(not Shows(a, "Join a guild") and Shows(a, "Start recording"), "logging works without one")
     Equal(world.sent, 0, "messages sent")
 end)
 

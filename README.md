@@ -25,9 +25,11 @@ the game yet. See [First test in game](#first-test-in-game).
   ask the guild for what's missing.
 - **Lockouts:** you are warned before signing up for a raid your character is saved to, and the leader sees
   it too. The calendar has a blue line at the weekly reset.
-- **Logging** (inside Raids): start or stop the game's combat log with one button or /gman log, or record your
-  raids automatically. Below it are stats of your raid boss fights, kills and wipes: damage, healing, damage taken,
-  deaths, interrupts and dispels per player, their top spells, and how each compares with the best of their class.
+- **Logging:** start or stop the game's combat log with one button or /gman log, or record raids, dungeons or both
+  automatically. Below it are your runs of each, with every boss fight, the trash added up, and the whole run:
+  damage, healing, absorbs, damage taken, avoidable damage, deaths, interrupts and dispels per player. For bosses
+  also their top spells, and how each compares with the best of their class. The same menu has damage by target, which
+  spells hurt the group most, and causes of death with the last hits. Raids has a shortcut to its logs. Works without a guild.
 - **Combat logs:** each player chooses for themselves whether the game writes its combat log while they raid. Upload the file to [Warcraft Logs](https://www.warcraftlogs.com), then use Add log link under
   Raids > History. Everyone can copy the link there, or export the raid as a table.
 - **Management:** the guild master chooses what each rank can do: create raids, edit raid
@@ -95,8 +97,12 @@ the game yet. See [First test in game](#first-test-in-game).
   Warcraft Logs needs Options > Network > Advanced Combat Logging. The addon tells you if it's off.
 - A combat log you started yourself runs until you stop it. Only one person needs to record.
 - Addons can't read the combat log. Stats come from the game's own damage meter (Options > Advanced Options), which
-  hides its numbers during combat, so a fight appears a few seconds after it. The last 150 are kept, on your computer
-  only. "Of best" compares within your own records. It isn't a Warcraft Logs percentile.
+  hides its numbers during combat, so a fight appears a few seconds after it. The last 150 of raids and 150 of dungeons are kept, on your
+  computer only. "Of best" compares within your own records. It isn't a Warcraft Logs percentile.
+- Only abilities the game itself marks as avoidable count as avoidable damage. Causes of death are kept for the
+  first 10 deaths of each boss fight, and the first 10 to a run's trash.
+- A run ends when a boss you already killed is fought again, or after 2 hours without a fight (6 in raids). Until
+  then, trash of a dungeon you reset and started over counts for the run before.
 - A raid is recorded if at least half the group is in the guild, and someone whose rank can
   record raids is there with the addon. It is shared after that person leaves the raid.
 - History is shared for 90 days. Members keep what they already received, but someone new only
@@ -112,7 +118,8 @@ then restart the game.
 ```
 GuildManager/   the addon; this folder is what the game loads
   Core/         startup, saved data, syncing, dates, chat messages, item names
-  Raids/        raids, profiles, calendar, history, logging and lockouts
+  Raids/        raids, profiles, calendar, history and lockouts
+  Logging/      the combat log, and stats of fights
   Market/       requests, sales and quest items
   Members/      characters, alts and professions
   Management/   what each rank may do

@@ -19,7 +19,7 @@ globals = {
 -- Forever; an "undefined variable" warning otherwise means a likely typo.
 read_globals = {
     -- Namespaces and tables
-    "C_CVar", "C_ChatInfo", "C_Container", "C_DamageMeter", "C_DateAndTime", "C_EncodingUtil", "C_GuildInfo", "C_Item", "C_LootHistory", "C_PartyInfo", "C_QuestLog",
+    "C_CVar", "C_ChatInfo", "C_Container", "C_DamageMeter", "C_DateAndTime", "C_DeathRecap", "C_EncodingUtil", "C_GuildInfo", "C_Item", "C_LootHistory", "C_PartyInfo", "C_QuestLog",
     "C_Spell", "C_SpellBook", "C_Timer", "C_TradeSkillUI",
     "ChatFrameUtil", "Enum", "GameTooltip", "ITEM_QUALITY_COLORS", "Item",
     "MinimalSliderWithSteppersMixin", "Minimap", "RAID_CLASS_COLORS", "ScrollBoxConstants",

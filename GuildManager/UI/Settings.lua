@@ -35,9 +35,14 @@ function ns.RegisterSettings()
             ns.Members.Share()
             ns.Fire("changed")
         end)
-    AddCheckbox("recordFights", "Keep stats of raid boss fights",
-        "Copies the numbers of the game's own damage meter after each boss fight, to look at under "
-        .. "Raids > Logging. They stay on this computer.", true, function() ns.Fire("changed") end)
+    AddCheckbox("recordDungeonLog", "Record combat logs in dungeons",
+        "The same for dungeons. Nobody else sees this choice.", false, function()
+            ns.CombatLog.Check()
+            ns.Fire("changed")
+        end)
+    AddCheckbox("recordFights", "Keep stats of fights in raids and dungeons",
+        "Copies the numbers of the game's own damage meter after each fight, to look at in the Logging tab. "
+        .. "They stay on this computer.", true, function() ns.Fire("changed") end)
     AddSlider("syncMinutes", "Check for updates every",
         "Changes are always shared at once. This is how often to double-check that nothing was missed.",
         5, 2, 30, 1, " min")

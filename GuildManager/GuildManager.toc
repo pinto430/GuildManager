@@ -17,8 +17,8 @@ Management\Permissions.lua
 Raids\Raids.lua
 Raids\RaidProfiles.lua
 Raids\History.lua
-Raids\CombatLog.lua
-Raids\Fights.lua
+Logging\CombatLog.lua
+Logging\Fights.lua
 Market\Market.lua
 Members\Professions.lua
 Members\Members.lua
@@ -33,7 +33,7 @@ Raids\RaidForm.lua
 Raids\ProfilePane.lua
 Raids\RaidWeek.lua
 Raids\HistoryPane.lua
-Raids\LogPane.lua
+Logging\LogPane.lua
 Raids\RaidPane.lua
 Market\QuestPane.lua
 Market\MarketPane.lua

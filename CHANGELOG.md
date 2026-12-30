@@ -7,11 +7,15 @@ with `## Version` in [GuildManager.toc](GuildManager/GuildManager.toc).
 
 - Updating from an older version: delete the old GuildManager folder in AddOns first, then restart the game, as
   files moved. Your saved data stays.
-- Logging, a new view in Raids: start and stop the combat log with one button or /gman log, and choose to record
-  your raids automatically. Stopping it yourself in a raid keeps it off when you run back in.
-- Stats of raid boss fights, kills and wipes: damage, healing, damage taken, deaths, interrupts and dispels
-  per player, with top spells and a comparison with the best of that class on the same boss. They come from the
-  game's own damage meter after combat, and stay on your computer. Export copies a fight as a table.
+- Logging, a new tab: start and stop the combat log with one button or /gman log, and choose to record raids,
+  dungeons or both automatically. Stopping it yourself keeps it off when you run back in. Works without a guild.
+- Stats of fights in raids and dungeons, grouped by run: each boss kill and wipe, the trash added up, and the
+  whole run. They show damage, healing, absorbs, damage taken, avoidable damage, deaths, interrupts and dispels
+  per player, and for bosses top spells and a comparison with the best of that class. They come from the game's
+  own damage meter after combat, and stay on your computer. Export copies a fight or run as a table. Raids and its
+  History link to them.
+- Those stats also show damage by target, which spells hurt the group most, and causes of death: when, the
+  deadly hit, and the hits before it.
 - Mats, next to a recipe: lists its ingredients and what you have, for as many crafts as you type in.
   Request them one by one, or all at once. The + still requests the finished item.
 - After requesting one item of a quest or recipe, you return to its list for the next one.

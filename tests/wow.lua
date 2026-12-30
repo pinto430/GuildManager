@@ -174,13 +174,14 @@ function wow.NewWorld()
         local client = {
             name = name, locked = options.locked or false, online = true, events = {}, timers = {},
             frames = {}, prints = {}, tokens = 10, throttled = 0, missingGlobals = {}, writes = {},
-            invited = {}, whispers = {}, itemCounts = {}, cvars = { damageMeterEnabled = "1" }, meter = {},
+            invited = {}, whispers = {}, itemCounts = {}, cvars = { damageMeterEnabled = "1" }, meter = {}, recaps = {},
             level = 60, itemLevel = 55.7, keyring = {}, knownSpells = {}, binds = {}, quests = {}, saved = {},
             professions = {}, drops = {}, quality = {}, settings = {},
         }
         function client.InRaid(unit)
             local index = unit and unit:match("^raid(%d+)$")
-            return index and client.raid and client.raid.members[tonumber(index)]
+            local party = unit and unit:match("^party(%d+)$") -- everyone after ourselves
+            return client.raid and (index or party) and client.raid.members[index and tonumber(index) or party + 1]
         end
         local first, surname = name:match("^(%S+) (%S+)$")
         first = first or name
@@ -223,7 +224,8 @@ function wow.NewWorld()
                 return client.secret == true and type(value) == "number" and value >= 1000
             end,
             hooksecurefunc = function(target, fn) client.hooks = client.hooks or {} client.hooks[target] = fn end,
-            -- client.raid = { map, name, leader, members = { { name, class, isGuest } } } while in a raid.
+            -- client.raid = { map, name, leader, members = { { name, class, isGuest } } } while in a raid,
+            -- or with kind = "party" in a dungeon, where the first member is the player.
             UnitName = function(unit)
                 local member = client.InRaid(unit)
                 if member then return member.name:match("^(%S+) ?(%S*)$") end
@@ -233,7 +235,7 @@ function wow.NewWorld()
             UnitIsInMyGuild = function(unit) return not client.InRaid(unit).isGuest end,
             GetInstanceInfo = function()
                 if not client.raid then return "Azeroth", "none", 0, "", 0, 0, false, 1 end
-                return client.raid.name, "raid", 1, "", 40, 0, false, client.raid.map
+                return client.raid.name, client.raid.kind or "raid", client.raid.difficulty or 1, "", 40, 0, false, client.raid.map
             end,
             -- client.professions = { { line, name, rank, recipes = { [id] = learned } } }, with the
             -- index of the open window in client.window. client.linked: it's someone else's.
@@ -265,13 +267,20 @@ function wow.NewWorld()
                         end
                     end
                 end,
-                GetCombatSessionSourceFromID = function(id, kind, guid)
+                GetCombatSessionSourceFromID = function(id, kind, guid, creature)
                     for _, session in ipairs(client.meter) do
                         for _, source in ipairs(session.sessionID == id and session.lists[kind] or {}) do
-                            if source.sourceGUID == guid then return { combatSpells = source.spells or {} } end
+                            if source.sourceGUID == guid and source.sourceCreatureID == creature then
+                                return { combatSpells = source.spells or {} }
+                            end
                         end
                     end
                 end,
+            },
+            -- client.recaps = { [recap ID] = events }, the last one first
+            C_DeathRecap = {
+                GetRecapEvents = function(id) return client.recaps[id] or {} end,
+                GetRecapMaxHealth = function() return 2000 end,
             },
             C_TradeSkillUI = {
                 OpenTradeSkill = function(line)
@@ -361,7 +370,7 @@ function wow.NewWorld()
             end,
             GuildControlGetNumRanks = function() return #world.ranks end,
             GuildControlGetRankName = function(rank) return world.ranks[rank] end,
-            IsInGroup = function() return false end, IsInRaid = function() return client.raid ~= nil end,
+            IsInGroup = function() return false end, IsInRaid = function() return client.raid ~= nil and not client.raid.kind end,
             GetNumGroupMembers = function() return client.raid and #client.raid.members or 0 end,
             InCombatLockdown = function() return client.inCombat or false end,
             C_GuildInfo = { GuildRoster = function() end,
@@ -382,7 +391,8 @@ function wow.NewWorld()
                 end,
             },
             Enum = { BagIndex = { Keyring = -1 },
-                DamageMeterType = { DamageDone = 0, HealingDone = 2, Interrupts = 5, Dispels = 6, DamageTaken = 7, Deaths = 9 },
+                DamageMeterType = { DamageDone = 0, HealingDone = 2, Absorbs = 4, Interrupts = 5, Dispels = 6, DamageTaken = 7,
+                    AvoidableDamageTaken = 8, Deaths = 9, EnemyDamageTaken = 10 },
                 ItemBind = { OnAcquire = 1, OnEquip = 2, Quest = 4, ToWoWAccount = 7, ToBnetAccount = 8 }, SendAddonMessageResult = {
                 Success = 0, AddonMessageThrottle = 3, ChannelThrottle = 8, AddOnMessageLockdown = 11,
             } },
@@ -489,6 +499,7 @@ function wow.NewWorld()
             __newindex = function(_, key, value) client.writes[key] = true api[key] = value end,
         })
         client.api = api
+        api._G = client.env
 
         function client.Fire(event, ...)
             for _, frame in ipairs(client.events[event] or {}) do Run(frame, "OnEvent", event, ...) end

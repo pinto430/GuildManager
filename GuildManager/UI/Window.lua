@@ -1,10 +1,10 @@
--- Main window: tabs for raids, the market, members and management, with the sync status below.
+-- Main window: tabs for raids, the market, members, logging and management, with the sync status below.
 local _, ns = ...
 
 local UI = ns.UI
 
 local WIDTH, HEIGHT = 800, 590
-local RAIDS, MARKET, MEMBERS, MANAGEMENT = 1, 2, 3, 4
+local RAIDS, MARKET, MEMBERS, LOGGING, MANAGEMENT = 1, 2, 3, 4, 5
 
 local window
 local refreshPending = false
@@ -23,12 +23,14 @@ local function Refresh()
     window.managementTab:SetShown(seesManagement)
     if not seesManagement and window.selectedTab == MANAGEMENT then PanelTemplates_SetTab(window, RAIDS) end
     local ready = ns.Store.IsOpen()
-    window.noGuild:SetShown(not ready)
+    -- Logs and stats are the player's own, so they work without a guild too.
+    local canShow = ready or window.selectedTab == LOGGING and not setupOpen
+    window.noGuild:SetShown(not canShow)
     for index, pane in ipairs(window.panes) do
-        pane:SetShown(ready and not setupOpen and index == window.selectedTab)
+        pane:SetShown(canShow and not setupOpen and index == window.selectedTab)
     end
     window.setup:SetShown(ready and setupOpen)
-    if ready then
+    if canShow then
         local view = setupOpen and window.setup or window.panes[window.selectedTab]
         view:Refresh()
     end
@@ -69,6 +71,7 @@ local function CreateWindow()
         [RAIDS] = ns.CreateRaidPane(frame),
         [MARKET] = ns.CreateMarketPane(frame),
         [MEMBERS] = ns.CreateMemberPane(frame),
+        [LOGGING] = ns.CreateLogPane(frame),
         [MANAGEMENT] = ns.CreateManagementPane(frame),
     }
     for _, pane in ipairs(frame.panes) do
@@ -80,10 +83,11 @@ local function CreateWindow()
         Refresh()
     end)
     frame.setup:SetAllPoints(frame.Inset)
-    frame.noGuild = UI.Label(frame, "Join a guild to plan raids and trade with its members.", "GameFontDisable")
+    frame.noGuild = UI.Label(frame, "Join a guild to plan raids and trade with its members.\nThe Logging tab "
+        .. "works without one.", "GameFontDisable")
     frame.noGuild:SetPoint("CENTER")
 
-    local names = { "Raids", "Market", "Members", "Management" }
+    local names = { "Raids", "Market", "Members", "Logging", "Management" }
     local tabs = UI.Tabs(frame, names, "PanelTabButtonTemplate", function()
         setupOpen = false
         Refresh()
@@ -144,21 +148,26 @@ function ns.OpenSetup(step)
     Refresh()
 end
 
-local function OpenMarket(prepare)
+local function OpenTab(tab, prepare)
     local frame = GetWindow()
     setupOpen = false
-    PanelTemplates_SetTab(frame, MARKET)
-    prepare(frame.panes[MARKET])
+    PanelTemplates_SetTab(frame, tab)
+    prepare(frame.panes[tab])
     frame:Show()
     Refresh()
 end
 
 -- Opens the Market tab with a new request for this item filled in.
 function ns.OpenRequestForm(preset)
-    OpenMarket(function(pane) pane:Edit("w", nil, preset) end)
+    OpenTab(MARKET, function(pane) pane:Edit("w", nil, preset) end)
 end
 
 -- Opens the Market tab with the ingredients of a recipe { id, name }.
 function ns.OpenIngredients(recipe)
-    OpenMarket(function(pane) pane:OpenItems(recipe) end)
+    OpenTab(MARKET, function(pane) pane:OpenItems(recipe) end)
+end
+
+-- Opens the Logging tab. filter: "all", "raid" or "dungeon". run: one to select, or nil.
+function ns.OpenLogging(filter, run)
+    OpenTab(LOGGING, function(pane) pane:Open(filter, run) end)
 end

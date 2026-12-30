@@ -6,7 +6,7 @@ local Lockouts = ns.Lockouts
 
 local LIST_WIDTH = 270
 local ROSTER, ITEMS = 1, 2
-local LIST, CALENDAR, HISTORY, LOGGING = 1, 2, 3, 4
+local LIST, CALENDAR, HISTORY = 1, 2, 3
 local PLACE_HEADINGS = { going = "Going", standby = "Standby", maybe = "Maybe", no = "Can't come" }
 
 local function CreateRaidRow(pane)
@@ -539,13 +539,15 @@ end
 function ns.CreateRaidPane(parent)
     local pane = CreateFrame("Frame", nil, parent)
 
-    -- List, Calendar, History and Logging views
+    -- List, Calendar and History views
     local holder = CreateFrame("Frame", nil, pane)
     holder:SetPoint("TOPLEFT", 8, -4)
     holder:SetSize(400, 24)
-    local names = { "List", "Calendar", "History", "Logging" }
+    local names = { "List", "Calendar", "History" }
     local tabs = UI.Tabs(holder, names, "PanelTopTabButtonTemplate", function(index) pane:ShowView(index) end)
     tabs[1]:SetPoint("BOTTOMLEFT")
+    local logs = UI.Button(pane, "Raid logs", 90, function() ns.OpenLogging("raid") end)
+    logs:SetPoint("TOPRIGHT", -8, -4)
     pane.view = LIST
     local listView = CreateFrame("Frame", nil, pane)
     listView:SetPoint("TOPLEFT", 0, -28)
@@ -562,9 +564,6 @@ function ns.CreateRaidPane(parent)
     pane.history = ns.CreateHistoryPane(pane)
     pane.history:SetAllPoints(listView)
     pane.history:Hide()
-    pane.log = ns.CreateLogPane(pane)
-    pane.log:SetAllPoints(listView)
-    pane.log:Hide()
 
     pane.list = UI.List(listView, 52, CreateRaidRow(pane), UpdateRaidRow(pane))
     pane.list:SetPoint("TOPLEFT", 4, -4)
@@ -627,7 +626,6 @@ function ns.CreateRaidPane(parent)
         listView:SetShown(view == LIST)
         self.week:SetShown(view == CALENDAR)
         self.history:SetShown(view == HISTORY)
-        self.log:SetShown(view == LOGGING)
         self:Refresh()
     end
 
@@ -637,9 +635,6 @@ function ns.CreateRaidPane(parent)
             return
         elseif self.view == HISTORY then
             self.history:Refresh()
-            return
-        elseif self.view == LOGGING then
-            self.log:Refresh()
             return
         end
         local raids = Raids.List()

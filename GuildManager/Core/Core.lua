@@ -10,6 +10,7 @@ local DEFAULTS = {
     syncMinutes = 5,
     alerts = true,
     recordCombatLog = false,
+    recordDungeonLog = false,
     recordFights = true,
 }
 
@@ -105,6 +106,15 @@ function ns.AnySecret(...)
         if issecretvalue((select(index, ...))) then return true end
     end
     return false
+end
+
+-- The raid or dungeon we are in, as { type = "raid" or "party", map, name, difficulty, difficultyName }.
+-- nil if we are in neither, false if the game won't say.
+function ns.InstanceHere()
+    local name, instanceType, difficulty, difficultyName, _, _, _, map = GetInstanceInfo()
+    if ns.AnySecret(name, instanceType, difficulty, difficultyName, map) then return false end
+    if instanceType ~= "raid" and instanceType ~= "party" then return nil end
+    return { type = instanceType, map = map, name = name, difficulty = difficulty, difficultyName = difficultyName }
 end
 
 -- Returns the value as a whole number within the limits, or nil if it isn't a number.
