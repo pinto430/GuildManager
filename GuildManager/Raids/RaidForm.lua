@@ -142,8 +142,8 @@ function ns.CreateRaidForm(parent, onDone)
         if self.start then
             self.when:SetText(ns.FormatRaidTime(self.start))
         else
-            self.when:SetText(noon and "|cffff4040Write the time like 20:00 or 8pm.|r"
-                or "|cffff4040Write the date like 30 Dec, Wed or tomorrow.|r")
+            self.when:SetText(noon and ns.Red("Write the time like 20:00 or 8pm.")
+                or ns.Red("Write the date like 30 Dec, Wed or tomorrow."))
         end
     end
 
@@ -158,13 +158,10 @@ function ns.CreateRaidForm(parent, onDone)
         self.picker:Hide()
         self.date:SetText(Dates.Text(start))
         self.time:SetText(date("%H:%M", start))
-        local items = {}
+        local items = raid and ns.CopyList(raid.d.c) or {}
         self.editor:SetItems(items, "Nothing extra. Everyone still sees the recommended list for their class.", true)
         if raid then
             SetSpots(raid.d)
-            for _, item in ipairs(raid.d.c) do
-                table.insert(items, { i = item.i, n = item.n, q = item.q, f = item.f })
-            end
             self.profile:SetValue(Profiles.Raid(raid.d.pf) and raid.d.pf or OTHER)
         else
             self.profile:SetValue(Profiles.RAIDS[1].key)

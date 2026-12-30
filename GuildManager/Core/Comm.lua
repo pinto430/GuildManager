@@ -201,7 +201,7 @@ function Comm.Start()
     events:RegisterEvent("CHAT_MSG_ADDON")
     events:SetScript("OnEvent", function(_, _, prefix, text, channel, sender)
         -- During a lockdown the game may hide these values; even comparing them would fail.
-        if issecretvalue(prefix) or issecretvalue(text) or issecretvalue(channel) or issecretvalue(sender) then
+        if ns.AnySecret(prefix, text, channel, sender) then
             return
         end
         -- Guild channel only: a whisper could come from anyone.

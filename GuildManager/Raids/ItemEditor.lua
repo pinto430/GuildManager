@@ -5,20 +5,16 @@ local UI, Raids, Profiles = ns.UI, ns.Raids, ns.Profiles
 
 local function CreateItemRow(editor)
     return function(row)
-        row.icon = row:CreateTexture(nil, "ARTWORK")
-        row.icon:SetSize(18, 18)
-        row.icon:SetPoint("LEFT", 4, 0)
+        row.icon = UI.RowIcon(row, 18, 4)
         row.remove = UI.Button(row, "Remove", 70, function()
             table.remove(editor.items, row.item.index)
             editor:Changed()
         end)
         row.remove:SetPoint("RIGHT", -2, 0)
-        row.text = UI.Label(row, "", "GameFontHighlightSmall")
+        row.text = UI.Line(row, "GameFontHighlightSmall")
         row.text:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
         row.text:SetPoint("RIGHT", row.remove, "LEFT", -6, 0)
-        row.text:SetWordWrap(false)
-        row:SetScript("OnEnter", function() UI.ShowItemTooltip(row, row.item.item) end)
-        row:SetScript("OnLeave", GameTooltip_Hide)
+        UI.ItemTooltip(row, function() return row.item.item end)
     end
 end
 
@@ -39,7 +35,7 @@ function ns.CreateItemEditor(parent, onError, onChange)
         row.icon:SetTexture(UI.ItemIcon(entry.item))
         local audience = Profiles.Audience(entry.item.f or "ALL").name
         row.text:SetText(("%s x%d%s"):format(UI.ItemName(entry.item), entry.item.q,
-            editor.audience:IsShown() and ("  |cff888888%s|r"):format(audience) or ""))
+            editor.audience:IsShown() and "  " .. ns.Grey(audience) or ""))
     end)
     editor.list:SetPoint("TOPLEFT", 0, -28)
     editor.list:SetPoint("BOTTOMRIGHT")

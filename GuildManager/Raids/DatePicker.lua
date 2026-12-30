@@ -59,25 +59,22 @@ function ns.CreateDatePicker(parent, onPick)
             picker:Hide()
             onPick(cell.day)
         end)
-        cell:SetScript("OnEnter", function()
+        UI.Tooltip(cell, function()
             local reset = ns.Lockouts.ResetOn(cell.day)
-            if not cell.raids[1] and not reset then return end
-            GameTooltip:SetOwner(cell, "ANCHOR_RIGHT")
+            if not cell.raids[1] and not reset then return false end
             GameTooltip:SetText(cell.raids[1] and "Already planned" or "Raids reset")
             if reset then GameTooltip:AddLine("Raids reset at " .. date("%H:%M", reset), 0.4, 0.75, 1) end
             for _, raid in ipairs(cell.raids) do
                 GameTooltip:AddLine(("%s  %s"):format(date("%H:%M", raid.d.s), raid.d.t), 1, 1, 1)
             end
-            GameTooltip:Show()
         end)
-        cell:SetScript("OnLeave", GameTooltip_Hide)
         picker.cells[index] = cell
     end
 
     function picker:Refresh()
         local month = date("*t", self.month)
         self.heading:SetText(date("%B %Y", self.month))
-        local offset = (month.wday - (CALENDAR_FIRST_WEEKDAY or 1)) % COLUMNS
+        local offset = Dates.DayOfWeek(self.month)
         local raids = Raids.List()
         local today = Dates.NoonOf(ns.Now())
         local latest = Dates.AddDays(today, Raids.MAX_DAYS_AHEAD - 1)
@@ -94,8 +91,8 @@ function ns.CreateDatePicker(parent, onPick)
             cell:SetEnabled(canPick)
             cell.reset:SetShown(ns.Lockouts.ResetOn(cell.day) ~= nil)
             cell.selected:SetShown(self.chosen ~= nil and Dates.IsSameDay(cell.day, self.chosen))
-            cell.text:SetText((not canPick and "|cff666666%d|r" or cell.raids[1] and "|cffffd100%d*|r"
-                or Dates.IsSameDay(cell.day, today) and "|cff40ff40%d|r" or "%d"):format(day.day))
+            cell.text:SetText((not canPick and "|cff666666%d|r" or cell.raids[1] and ns.Yellow("%d*")
+                or Dates.IsSameDay(cell.day, today) and ns.Green("%d") or "%d"):format(day.day))
         end
         self.previous:SetEnabled(self.month > today)
         self.following:SetEnabled(Dates.MonthStart(self.month, 1) <= latest)

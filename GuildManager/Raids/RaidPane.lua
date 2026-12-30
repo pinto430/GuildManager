@@ -12,10 +12,9 @@ local PLACE_HEADINGS = { going = "Going", standby = "Standby", maybe = "Maybe", 
 local function CreateRaidRow(pane)
     return function(row)
         UI.MakeSelectable(row)
-        row.title = UI.Label(row, "", "GameFontNormal")
+        row.title = UI.Line(row, "GameFontNormal")
         row.title:SetPoint("TOPLEFT", 8, -5)
         row.title:SetPoint("TOPRIGHT", -8, -5)
-        row.title:SetWordWrap(false)
         row.time = UI.Label(row, "", "GameFontHighlightSmall")
         row.time:SetPoint("TOPLEFT", 8, -21)
         row.mine = UI.Label(row, "", "GameFontHighlightSmall")
@@ -31,17 +30,16 @@ local function UpdateRaidRow(pane)
         row.selected:SetShown(raid.id == pane.selectedID)
         row.title:SetText(raid.d.t)
         local server = ns.FormatServerTime(raid.d.s)
-        row.time:SetText(ns.FormatTime(raid.d.s) .. (server and (" |cff888888(%s server)|r"):format(server) or ""))
-        row.open:SetText(Raids.OpenText(raid))
-        row.mine:SetText(Raids.MyPlaceText(raid))
+        row.time:SetText(ns.FormatTime(raid.d.s) .. (server and " " .. ns.Grey(("(%s server)"):format(server)) or ""))
+        local roster = Raids.Roster(raid)
+        row.open:SetText(Raids.OpenText(raid, roster))
+        row.mine:SetText(Raids.MyPlaceText(raid, roster))
     end
 end
 
 local function CreateRosterRow(pane)
     return function(row)
-        row.icon = row:CreateTexture(nil, "ARTWORK")
-        row.icon:SetSize(18, 18)
-        row.icon:SetPoint("LEFT", 4, 0)
+        row.icon = UI.RowIcon(row, 18, 4)
         row.name = UI.Label(row, "", "GameFontHighlightSmall")
         -- The role they could switch to with their dual spec.
         row.other = row:CreateTexture(nil, "ARTWORK")
@@ -51,10 +49,9 @@ local function CreateRosterRow(pane)
         row.name:SetPoint("LEFT", row.icon, "RIGHT", 20, 0)
         row.name:SetWidth(120)
         row.name:SetWordWrap(false)
-        row.status = UI.Label(row, "", "GameFontHighlightSmall")
+        row.status = UI.Line(row, "GameFontHighlightSmall")
         row.status:SetPoint("LEFT", row.name, "RIGHT", 4, 0)
         row.status:SetWidth(86)
-        row.status:SetWordWrap(false)
 
         local function TogglePick(pick)
             return function()
@@ -67,15 +64,13 @@ local function CreateRosterRow(pane)
         row.confirm = UI.Button(row, "Confirm", 64, TogglePick("c"))
         row.confirm:SetPoint("RIGHT", row.standby, "LEFT", -2, 0)
 
-        row.note = UI.Label(row, "", "GameFontDisableSmall")
+        row.note = UI.Line(row, "GameFontDisableSmall")
         row.note:SetPoint("LEFT", row.status, "RIGHT", 4, 0)
-        row.note:SetWordWrap(false)
-        row:SetScript("OnEnter", function()
+        UI.Tooltip(row, function()
             local entry = row.item
-            if entry.heading then return end
+            if entry.heading then return false end
             local signup = entry.signup.d
             local spec, other = Members.SpecsFor(entry.name, signup.ro)
-            GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
             GameTooltip:SetText(entry.name)
             GameTooltip:AddLine(("%s: %s"):format(Raids.Role(signup.ro).name,
                 spec and Profiles.ShortName(spec) or "no spec shared for this role"), 1, 1, 1)
@@ -93,18 +88,16 @@ local function CreateRosterRow(pane)
                     1, 0.5, 0.25, true)
             end
             if signup.n ~= "" then GameTooltip:AddLine(signup.n, 1, 0.82, 0, true) end
-            GameTooltip:Show()
         end)
-        row:SetScript("OnLeave", GameTooltip_Hide)
     end
 end
 
 local function DescribeStatus(entry)
-    if entry.place == "no" then return "|cff888888Can't come|r" end
-    if entry.outdated then return "|cffffd100Time changed|r" end
-    if entry.place == "standby" then return ("|cffff8040Standby #%d|r"):format(entry.queue) end
-    if entry.place == "maybe" then return "|cffffd100Maybe|r" end
-    return entry.pick == "c" and "|cff40ff40Confirmed|r" or "Signed up"
+    if entry.place == "no" then return ns.Grey("Can't come") end
+    if entry.outdated then return ns.Yellow("Time changed") end
+    if entry.place == "standby" then return ns.Orange(("Standby #%d"):format(entry.queue)) end
+    if entry.place == "maybe" then return ns.Yellow("Maybe") end
+    return entry.pick == "c" and ns.Green("Confirmed") or "Signed up"
 end
 
 -- The roster with a heading above each group.
@@ -128,7 +121,7 @@ local function UpdateRosterRow(pane)
         row.icon:SetShown(not entry.heading)
         if entry.heading then
             row.other:Hide()
-            row.name:SetText("|cffffd100" .. entry.heading .. "|r")
+            row.name:SetText(ns.Yellow(entry.heading))
             row.status:SetText("")
             row.note:SetText("")
             row.confirm:Hide()
@@ -140,7 +133,7 @@ local function UpdateRosterRow(pane)
         local _, other = Members.SpecsFor(entry.name, signup.ro)
         row.other:SetShown(other ~= nil)
         if other then row.other:SetAtlas(Raids.Role(other.role).atlas) end
-        row.name:SetText((entry.needsLook and "|cffff8040!|r " or "") .. UI.PlayerName(entry.name, signup.c))
+        row.name:SetText((entry.needsLook and ns.Orange("!") .. " " or "") .. UI.PlayerName(entry.name, signup.c))
         row.status:SetText(DescribeStatus(entry))
         row.note:SetText(signup.n)
         local canPick = Raids.IsMine(pane.raid) and (entry.place == "going" or entry.place == "standby")
@@ -170,11 +163,10 @@ end
 
 local function ShowNeedTooltip(row)
     local item = row.item
-    if item.heading then return end
+    if item.heading then return false end
     if UI.ItemID(item) then
         UI.ShowItemTooltip(row, item)
     else
-        GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
         GameTooltip:SetText(item.n)
     end
     local commitments = row.commitments
@@ -185,7 +177,7 @@ local function ShowNeedTooltip(row)
             local entry = person.entry
             GameTooltip:AddLine(UI.PlayerName(entry.name, entry.signup.d.c)
                 .. (commitments.isShared and " x" .. person.quantity or "")
-                .. (entry.place ~= "going" and (" |cff888888(%s)|r"):format(PLACE_HEADINGS[entry.place]) or ""),
+                .. (entry.place ~= "going" and " " .. ns.Grey(("(%s)"):format(PLACE_HEADINGS[entry.place])) or ""),
                 1, 1, 1)
         end
     end
@@ -194,14 +186,11 @@ local function ShowNeedTooltip(row)
         GameTooltip:AddLine("Not confirmed yet")
         GameTooltip:AddLine(table.concat(commitments.missing, ", "), 1, 1, 1, true)
     end
-    GameTooltip:Show()
 end
 
 local function CreateNeedRow(pane)
     return function(row)
-        row.icon = row:CreateTexture(nil, "ARTWORK")
-        row.icon:SetSize(26, 26)
-        row.icon:SetPoint("LEFT", 6, 0)
+        row.icon = UI.RowIcon(row, 26, 6)
         -- The leader asks on behalf of the raid, everyone else for themselves.
         row.request = UI.Button(row, "Ask guild", 76, function()
             local item, raid = row.item, pane.raid
@@ -226,23 +215,21 @@ local function CreateNeedRow(pane)
             end
         end)
         row.commit:SetPoint("RIGHT", row.request, "LEFT", -4, 0)
-        row.name = UI.Label(row, "", "GameFontHighlight")
+        row.name = UI.Line(row, "GameFontHighlight")
         row.name:SetPoint("TOPLEFT", 40, -5)
         row.name:SetPoint("TOPRIGHT", -174, -5)
-        row.name:SetWordWrap(false)
-        row.have = UI.Label(row, "", "GameFontHighlightSmall")
+        row.have = UI.Line(row, "GameFontHighlightSmall")
         row.have:SetPoint("TOPLEFT", 40, -22)
         row.have:SetPoint("TOPRIGHT", -174, -22)
-        row.have:SetWordWrap(false)
-        row:SetScript("OnEnter", ShowNeedTooltip)
-        row:SetScript("OnLeave", GameTooltip_Hide)
+        UI.Tooltip(row, ShowNeedTooltip)
     end
 end
 
 -- "2 of 5 committed", in green when complete.
 local function CommitText(commitments, mine)
-    local text = ("%s%d of %d%s|r"):format(commitments.done >= commitments.needed and "|cff40ff40" or "|cffffd100",
-        commitments.done, commitments.needed, commitments.isShared and " committed" or " players bring theirs")
+    local Color = commitments.done >= commitments.needed and ns.Green or ns.Yellow
+    local text = Color(("%d of %d %s"):format(commitments.done, commitments.needed,
+        commitments.isShared and "committed" or "players bring theirs"))
     if commitments.isShared and mine > 0 then text = text .. (", you bring %d"):format(mine) end
     return text
 end
@@ -253,7 +240,7 @@ local function UpdateNeedRow(pane)
         row.icon:SetShown(not item.heading)
         row.commitments = nil
         if item.heading then
-            row.name:SetText("|cffffd100" .. item.heading .. "|r")
+            row.name:SetText(ns.Yellow(item.heading))
             row.have:SetText(item.note or "")
             row.request:Hide()
             row.commit:Hide()
@@ -267,9 +254,9 @@ local function UpdateNeedRow(pane)
         if item.f == Profiles.SHARED then
             text = count and ("You have %d"):format(count)
         elseif count then
-            text = ("%sYou have %d / %d|r"):format(count >= item.q and "|cff40ff40" or "|cffff4040", count, item.q)
+            text = (count >= item.q and ns.Green or ns.Red)(("You have %d / %d"):format(count, item.q))
         else
-            text = "|cff888888Check yourself|r" -- typed by hand, so there's no item to count
+            text = ns.Grey("Check yourself") -- typed by hand, so there's no item to count
         end
         row.missing = math.max(0, item.q - (count or 0))
         row.commit:SetShown(not item.isRecommended)
@@ -396,16 +383,14 @@ end
 local function CreateDetail(parent, pane)
     local detail = CreateFrame("Frame", nil, parent)
 
-    detail.title = UI.Label(detail, "", "GameFontNormalLarge")
+    detail.title = UI.Line(detail, "GameFontNormalLarge")
     detail.title:SetPoint("TOPLEFT", 10, -10)
     detail.title:SetPoint("TOPRIGHT", -10, -10)
-    detail.title:SetWordWrap(false)
     detail.time = UI.Label(detail, "", "GameFontHighlight")
     detail.time:SetPoint("TOPLEFT", 10, -32)
-    detail.leader = UI.Label(detail, "", "GameFontDisableSmall")
+    detail.leader = UI.Line(detail, "GameFontDisableSmall")
     detail.leader:SetPoint("LEFT", detail.time, "RIGHT", 8, 0)
     detail.leader:SetPoint("RIGHT", detail, "RIGHT", -10, 0)
-    detail.leader:SetWordWrap(false)
     detail.slots = UI.Label(detail, "", "GameFontHighlight")
     detail.slots:SetPoint("TOPLEFT", 10, -52)
     detail.log = UI.Label(detail, "", "GameFontDisableSmall")
@@ -427,7 +412,7 @@ local function CreateDetail(parent, pane)
     end)
     detail.cancel:SetPoint("LEFT", detail.invite, "RIGHT", 4, 0)
     detail.whisper = UI.Button(detail, "Whisper leader", 120, function()
-        ChatFrameUtil.SendTell(pane.raid.a)
+        UI.Whisper(pane.raid.a)
     end)
     detail.whisper:SetPoint("TOPLEFT", 8, -110)
 
@@ -436,9 +421,7 @@ local function CreateDetail(parent, pane)
     detail.place:SetPoint("TOPRIGHT", -10, -114)
 
     -- Roster and Required items panes
-    local body = CreateFrame("Frame", nil, detail, "InsetFrameTemplate")
-    body:SetPoint("TOPLEFT", 6, -166)
-    body:SetPoint("BOTTOMRIGHT", -6, 66)
+    local body = UI.Inset(detail, 166, 66)
     detail.tabHolder = CreateFrame("Frame", nil, detail)
     detail.tabHolder:SetSize(300, 24)
     detail.tabHolder:SetPoint("BOTTOMLEFT", body, "TOPLEFT", 6, 0)
@@ -485,16 +468,16 @@ local function CreateDetail(parent, pane)
 
     -- Our own place, or a warning that the chosen role is full.
     function detail:RefreshPlace(raid)
-        local entry, text = Raids.MyPlace(raid), ""
+        local entry, text = Raids.MyPlace(raid, pane.roster), ""
         if entry and entry.place == "standby" then
-            text = ("|cffff8040You are standby #%d (%s).|r"):format(entry.queue, Raids.Role(entry.signup.d.ro).name)
+            text = ns.Orange(("You are standby #%d (%s)."):format(entry.queue, Raids.Role(entry.signup.d.ro).name))
         elseif entry and entry.place == "going" then
             local open = Raids.Uncommitted(raid)
-            text = "|cff40ff40You have a spot.|r" .. (open > 0
-                and (" |cffffd100%d item%s to confirm.|r"):format(open, open == 1 and "" or "s") or "")
+            text = ns.Green("You have a spot.") .. (open > 0
+                and " " .. ns.Yellow(ns.Count(open, "item") .. " to confirm.") or "")
         elseif not entry then
             local role = self.signup.role.value
-            local slots = Raids.Slots(raid)
+            local slots = Raids.Slots(raid, pane.roster)
             if slots[role].wanted > 0 and slots[role].open == 0 then
                 local _, other = Members.SpecsFor(ns.me, role)
                 text = Raids.Role(role).name .. " is full. " .. (other and slots[other.role].open > 0
@@ -508,11 +491,11 @@ local function CreateDetail(parent, pane)
         end
         local problem = not (entry and entry.place == "no") and Lockouts.Problem(ns.me, raid)
         if problem then
-            text = "|cffff8040" .. problem .. "|r" -- there's no room for both
+            text = ns.Orange(problem) -- there's no room for both
         elseif others[1] then
-            text = ("%s |cffff8040Also signed up: %s.|r"):format(text, table.concat(others, ", "))
+            text = text .. " " .. ns.Orange(("Also signed up: %s."):format(table.concat(others, ", ")))
         elseif marked > 0 and Raids.IsMine(raid) then
-            text = ("%s |cffff8040! marks %d to check: point at the name.|r"):format(text, marked)
+            text = text .. " " .. ns.Orange(("! marks %d to check: point at the name."):format(marked))
         end
         self.place:SetText(strtrim(text))
     end
@@ -530,12 +513,12 @@ local function CreateDetail(parent, pane)
         self.leader:SetText("Led by " .. raid.a)
         self.notes:SetText(raid.d.n)
         self.log:SetText(LogText(pane.roster))
-        local slots, parts = Raids.Slots(raid), {}
+        local slots, parts = Raids.Slots(raid, pane.roster), {}
         for _, role in ipairs(Raids.ROLES) do
             local slot = slots[role.key]
-            table.insert(parts, ("|A:%s:16:16|a %s %s%d/%d|r%s"):format(role.atlas, role.name,
-                slot.open == 0 and "|cff40ff40" or "|cffffd100", slot.filled, slot.wanted,
-                slot.standby > 0 and (" |cffff8040+%d|r"):format(slot.standby) or ""))
+            table.insert(parts, ("|A:%s:16:16|a %s %s%s"):format(role.atlas, role.name,
+                (slot.open == 0 and ns.Green or ns.Yellow)(slot.filled .. "/" .. slot.wanted),
+                slot.standby > 0 and " " .. ns.Orange(("+%d"):format(slot.standby)) or ""))
         end
         self.slots:SetText(table.concat(parts, "    "))
         for _, button in ipairs({ self.edit, self.invite, self.cancel }) do button:SetShown(mine) end

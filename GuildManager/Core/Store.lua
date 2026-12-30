@@ -21,7 +21,9 @@ local MAX_LIFETIME = 120 * ns.DAY
 local HASH_LIMIT = 2147483647
 
 local kinds = {}
-local records -- [id] = record, for the current guild
+local records -- [id] = record, for the current guild. Only changed through Add and Set.
+local groups -- the same records by kind and by parent: [kind or parent's ID][id] = record
+local total = 0
 local digestCache
 
 -- cleanData returns a checked copy of a record's contents, or nil if they are invalid.
@@ -37,7 +39,7 @@ local function Hash(text)
     return hash
 end
 
-function Store.BucketOf(id)
+local function BucketOf(id)
     return Hash(id) % Store.BUCKETS + 1
 end
 
@@ -73,25 +75,51 @@ local function CheckRecord(record)
     }
 end
 
+local function AddToGroup(key, record)
+    groups[key] = groups[key] or {}
+    groups[key][record.id] = record
+end
+
+local function Add(id, record)
+    records[id] = record
+    AddToGroup(record.k, record)
+    if record.p then AddToGroup(record.p, record) end
+    total = total + 1
+end
+
+-- Saves a record, or removes it if record is nil.
+local function Set(id, record)
+    local old = records[id]
+    if old then
+        groups[old.k][id] = nil
+        if old.p then groups[old.p][id] = nil end
+        total = total - 1
+        records[id] = nil
+    end
+    if record then Add(id, record) end
+    digestCache = nil
+end
+
 -- Expired records are dropped by everyone at the same server time.
 local function Prune()
     local now = ns.Now()
     for id, record in pairs(records) do
-        if type(record) ~= "table" or not record.e or record.e <= now then
-            records[id] = nil
-            digestCache = nil
-        end
+        if record.e <= now then Set(id, nil) end
     end
 end
 
 function Store.Open(guildKey)
-    digestCache = nil
-    if not guildKey then
-        records = nil
-        return
-    end
+    records, groups, total, digestCache = nil, {}, 0, nil
+    if not guildKey then return end
     ns.db.guilds[guildKey] = ns.db.guilds[guildKey] or { records = {} }
     records = ns.db.guilds[guildKey].records
+    for id, record in pairs(records) do
+        if type(record) == "table" and record.id == id and kinds[record.k] and type(record.e) == "number" then
+            Add(id, record)
+        else
+            records[id] = nil
+        end
+    end
     Prune()
 end
 
@@ -103,11 +131,17 @@ function Store.Get(id)
     return records and records[id]
 end
 
+-- The record, or nil if it was deleted.
+function Store.GetLive(id)
+    local record = Store.Get(id)
+    return record and not record.x and record or nil
+end
+
 -- Live (not deleted or expired) records of a kind, optionally under one parent.
 function Store.List(kind, parent)
     local list, now = {}, ns.Now()
-    for _, record in pairs(records or {}) do
-        if record.k == kind and not record.x and record.e > now and (not parent or record.p == parent) then
+    for _, record in pairs(records and groups[parent or kind] or {}) do
+        if record.k == kind and not record.x and record.e > now then
             table.insert(list, record)
         end
     end
@@ -135,8 +169,7 @@ function Store.Put(kind, id, parent, data, expiry)
         e = math.max(expiry, old and old.e or 0),
     })
     if not record then return nil end
-    records[id] = record
-    digestCache = nil
+    Set(id, record)
     ns.Sync.Share(id)
     ns.Fire("changed")
     return record
@@ -147,13 +180,31 @@ end
 function Store.Delete(id)
     local old = records and records[id]
     if not old or old.a ~= ns.me or old.x then return end
-    records[id] = {
+    Set(id, {
         id = id, k = old.k, a = old.a, p = old.p, e = old.e,
         r = math.max(ns.Now(), old.r + 1), x = true, d = {},
-    }
-    digestCache = nil
+    })
     ns.Sync.Share(id)
     ns.Fire("changed")
+end
+
+-- Shares what the addon read about our own character, if it's worth sharing. rules:
+--   name, lifetime, renewBelow   the record is ns.me/name, and is renewed before it expires
+--   compare(old, new)  "now", "later" for changes shared at most once per interval, or nil
+--   again()            called when a later change may be shared. Use the same function each time.
+function Store.PutOwn(kind, data, rules)
+    local id, now = ns.me .. "/" .. rules.name, ns.Now()
+    local old = Store.GetLive(id)
+    if old and old.e > now + rules.renewBelow then
+        local change = rules.compare(old.d, data)
+        if not change then return end
+        local wait = old.r + rules.interval - now
+        if change == "later" and wait > 0 then
+            ns.Soon(wait, rules.again)
+            return
+        end
+    end
+    Store.Put(kind, id, nil, data, now + rules.lifetime)
 end
 
 -- Takes in a record from someone else. Returns the record if it was new or newer,
@@ -164,22 +215,17 @@ function Store.Merge(incoming)
     if not record then return nil end
     local old = records[record.id]
     if old and old.r >= record.r then return nil end
-    if not old then
-        local count = 0
-        for _ in pairs(records) do count = count + 1 end
-        if count >= MAX_RECORDS then return nil end
-    end
-    records[record.id] = record
-    digestCache = nil
+    if not old and total >= MAX_RECORDS then return nil end
+    Set(record.id, record)
     return record, old
 end
 
 -- One number per bucket. Equal numbers mean equal contents, whatever the order.
-function Store.DigestOf(index)
+local function DigestOf(index)
     local digest = {}
     for bucket = 1, Store.BUCKETS do digest[bucket] = 0 end
     for id, revision in pairs(index) do
-        local bucket = Store.BucketOf(id)
+        local bucket = BucketOf(id)
         digest[bucket] = (digest[bucket] + Hash(id .. "@" .. ("%.0f"):format(revision))) % HASH_LIMIT
     end
     return digest
@@ -188,7 +234,7 @@ end
 function Store.Digest()
     Prune()
     if not digestCache then
-        digestCache = Store.DigestOf(Store.Index())
+        digestCache = DigestOf(Store.Index())
     end
     return digestCache
 end
@@ -197,7 +243,7 @@ end
 function Store.Index(buckets)
     local index = {}
     for id, record in pairs(records) do
-        if not buckets or buckets[Store.BucketOf(id)] then
+        if not buckets or buckets[BucketOf(id)] then
             index[id] = record.r
         end
     end

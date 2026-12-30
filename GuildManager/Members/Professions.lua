@@ -59,7 +59,7 @@ end
 Store.DefineKind("P", false, function(data)
     if type(data.p) ~= "table" then return nil end
     local clean, seen = { p = {} }, {}
-    clean.c = type(data.c) == "string" and data.c:match("^%u+$") and data.c:sub(1, 20) or nil
+    clean.c = ns.CleanClass(data.c)
     for index = 1, MAX_PROFESSIONS do
         local entry = data.p[index]
         local line = type(entry) == "table" and ns.CleanInteger(entry.s, 1, 2 ^ 31 - 1)
@@ -110,6 +110,11 @@ function Professions.Specialization(entry)
     return names[1] and table.concat(names, ", ") or nil
 end
 
+-- What someone shared about their professions, or nil.
+function Professions.Get(name)
+    return Store.GetLive(name .. "/professions")
+end
+
 -- Everyone in the guild who shared their professions: those online first, then by name.
 function Professions.List()
     local list = {}
@@ -123,7 +128,7 @@ end
 -- Recipe names come from the game, so everyone sees them in their own language.
 local names, requested = {}, {}
 
-function Professions.RecipeName(id)
+local function RecipeName(id)
     if names[id] then return names[id] end
     local name = C_Spell.GetSpellName(id)
     if name and name ~= "" and not issecretvalue(name) then
@@ -151,7 +156,7 @@ function Professions.Find(entry, text)
     local found = {}
     text = text:lower()
     for _, id in ipairs(Professions.Recipes(entry) or {}) do
-        local name = Professions.RecipeName(id)
+        local name = RecipeName(id)
         if text == "" or name:lower():find(text, 1, true) then
             table.insert(found, { id = id, name = name })
         end
@@ -212,7 +217,7 @@ function Professions.Crafters(itemName)
     for _, record in ipairs(Professions.List()) do
         for _, entry in ipairs(record.d.p) do
             for _, id in ipairs(Professions.Recipes(entry) or {}) do
-                if Professions.RecipeName(id):lower() == wanted then
+                if RecipeName(id):lower() == wanted then
                     itemID = itemID or Professions.Details(id).item
                     if names[#names] ~= record.a then table.insert(names, record.a) end
                 end
@@ -273,48 +278,34 @@ local function ReadProfessions()
     return list
 end
 
--- "recipes" if something important changed, "skill" if only skill levels did.
+-- "now" if something important changed, "later" if only skill levels did.
 local function Compare(old, new)
-    if #old ~= #new then return "recipes" end
+    old, new = old.p, new.p
+    if #old ~= #new then return "now" end
     local change
     for index, entry in ipairs(new) do
         local before = old[index]
         if before.s ~= entry.s or before.r ~= entry.r
             or table.concat(before.z or {}, ",") ~= table.concat(entry.z or {}, ",") then
-            return "recipes"
+            return "now"
         end
-        if before.k ~= entry.k or before.m ~= entry.m then change = "skill" end
+        if before.k ~= entry.k or before.m ~= entry.m then change = "later" end
     end
     return change
 end
 
-local sharePending = false
+local RULES = {
+    name = "professions", lifetime = LIFETIME, renewBelow = RENEW_BELOW, interval = SKILL_INTERVAL, compare = Compare,
+}
 
 local function Share()
     if not ns.me or not Store.IsOpen() then return end
     local list = ReadProfessions()
     -- Also empty when the game hasn't loaded them yet, so never share that.
     if not list[1] then return end
-    local id = ns.me .. "/professions"
-    local old = Store.Get(id)
-    local now = ns.Now()
-    if old and not old.x and old.e > now + RENEW_BELOW then
-        local change = Compare(old.d.p, list)
-        if not change then return end
-        local wait = old.r + SKILL_INTERVAL - now
-        if change == "skill" and wait > 0 then
-            if not sharePending then
-                sharePending = true
-                C_Timer.After(wait, function()
-                    sharePending = false
-                    Share()
-                end)
-            end
-            return
-        end
-    end
-    Store.Put("P", id, nil, { c = ns.myClass, p = list }, now + LIFETIME)
+    Store.PutOwn("P", { c = ns.myClass, p = list }, RULES)
 end
+function RULES.again() Share() end
 
 Professions.Mine = ReadProfessions
 

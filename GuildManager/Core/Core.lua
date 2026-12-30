@@ -63,10 +63,59 @@ function ns.CleanText(text, maxBytes)
     return text
 end
 
+-- Text in one of the addon's colors, such as ns.Grey("Offline").
+for name, hex in pairs({ Grey = "888888", Yellow = "ffd100", Green = "40ff40", Orange = "ff8040", Red = "ff4040" }) do
+    ns[name] = function(text) return "|cff" .. hex .. text .. "|r" end
+end
+
+-- "1 boss" or "2 bosses". plural is only needed if it isn't the word with an s.
+function ns.Count(count, word, plural)
+    return ("%d %s"):format(count, count == 1 and word or plural or word .. "s")
+end
+
+-- A copy whose own fields can be changed without touching the original.
+function ns.Copy(original)
+    local copy = {}
+    for key, value in pairs(original) do copy[key] = value end
+    return copy
+end
+
+-- A list with a copy of each entry.
+function ns.CopyList(list)
+    local copy = {}
+    for index, entry in ipairs(list) do copy[index] = ns.Copy(entry) end
+    return copy
+end
+
+-- The newest of some records, among those that isWanted(record) accepts, or nil.
+function ns.Newest(records, isWanted)
+    local newest
+    for _, record in ipairs(records) do
+        if isWanted(record) and (not newest or record.r > newest.r
+            or record.r == newest.r and record.id < newest.id) then
+            newest = record
+        end
+    end
+    return newest
+end
+
+-- Whether the game hides any of these values from addons.
+function ns.AnySecret(...)
+    for index = 1, select("#", ...) do
+        if issecretvalue((select(index, ...))) then return true end
+    end
+    return false
+end
+
 -- Returns the value as a whole number within the limits, or nil if it isn't a number.
 function ns.CleanInteger(value, low, high)
     if type(value) ~= "number" or value ~= value then return nil end
     return math.floor(math.max(low, math.min(high, value)))
+end
+
+-- A class such as "MAGE", or nil.
+function ns.CleanClass(class)
+    return type(class) == "string" and class:match("^%u+$") and class:sub(1, 20) or nil
 end
 
 -- One line of a table for a spreadsheet. Names come from other players, so nothing may start
@@ -98,7 +147,7 @@ end
 -- "First Surname".
 function ns.UnitFullName(unit)
     local first, second = UnitName(unit)
-    if issecretvalue(first) or issecretvalue(second) then return nil end
+    if ns.AnySecret(first, second) then return nil end
     if second and second ~= "" and second ~= GetNormalizedRealmName() then
         return first .. " " .. second
     end

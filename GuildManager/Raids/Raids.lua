@@ -4,7 +4,7 @@ local _, ns = ...
 local Raids = {}
 ns.Raids = Raids
 
-local Store, Profiles, Permissions = ns.Store, ns.Profiles, ns.Permissions
+local Store, Profiles, Permissions, Dates = ns.Store, ns.Profiles, ns.Permissions, ns.Dates
 
 Raids.ROLES = {
     { key = "T", name = "Tank", plural = "tanks", atlas = "UI-LFG-RoleIcon-Tank-Micro" },
@@ -80,7 +80,7 @@ Store.DefineKind("S", true, function(data)
     local brings = Raids.CleanItems(data.b)
     return {
         b = brings[1] and brings or nil, ro = data.ro, st = data.st,
-        c = type(data.c) == "string" and data.c:match("^%u+$") and data.c:sub(1, 20) or nil,
+        c = ns.CleanClass(data.c),
         n = ns.CleanText(data.n, 80),
         at = ns.CleanInteger(data.at, 0, 2 ^ 40) or 0,
         t = ns.CleanInteger(data.t, 0, 2 ^ 40),
@@ -116,9 +116,12 @@ function Raids.IsMine(raid)
     return raid.a == ns.me
 end
 
+function Raids.SignupOf(raid, name)
+    return Store.GetLive(raid.id .. ":" .. name)
+end
+
 function Raids.MySignup(raid)
-    local signup = Store.Get(raid.id .. ":" .. ns.me)
-    return signup and not signup.x and signup or nil
+    return Raids.SignupOf(raid, ns.me)
 end
 
 -- brings: items they commit to, or nil to keep what they chose before. Those who can't come
@@ -165,8 +168,7 @@ end
 function Raids.Commit(raid, item, quantity)
     local signup = Raids.CanCommit(raid)
     if not signup then return nil end
-    local data = {}
-    for key, value in pairs(signup.d) do data[key] = value end
+    local data = ns.Copy(signup.d)
     data.t = signup.d.t or signup.r
     data.b = Raids.WithAmount(signup.d.b, item, quantity)
     return Store.Put("S", signup.id, raid.id, data, signup.e)
@@ -219,10 +221,8 @@ end
 -- pick is "c" (confirmed), "b" (standby) or nil to decide by sign-up order.
 function Raids.SetPick(raid, name, pick)
     if not Raids.IsMine(raid) then return end
-    local data = {}
-    for key, value in pairs(raid.d) do data[key] = value end
-    data.pk = {}
-    for other, value in pairs(raid.d.pk) do data.pk[other] = value end
+    local data = ns.Copy(raid.d)
+    data.pk = ns.Copy(raid.d.pk)
     data.pk[name] = pick
     Store.Put("R", raid.id, nil, data, raid.e)
 end
@@ -320,29 +320,31 @@ function Raids.Roster(raid)
     return roster
 end
 
+-- The functions below work from a roster. Pass it if you have it, as making one takes a while.
+
 -- Our own roster entry, or nil if we haven't answered.
-function Raids.MyPlace(raid)
+function Raids.MyPlace(raid, roster)
     if not Raids.MySignup(raid) then return nil end
-    for _, entry in ipairs(Raids.Roster(raid)) do
+    for _, entry in ipairs(roster or Raids.Roster(raid)) do
         if entry.name == ns.me then return entry end
     end
 end
 
-function Raids.MyPlaceText(raid)
-    local entry = Raids.MyPlace(raid)
+function Raids.MyPlaceText(raid, roster)
+    local entry = Raids.MyPlace(raid, roster)
     if not entry then return "" end
-    if entry.place == "going" then return "|cff40ff40Going|r" end
-    if entry.place == "standby" then return "|cffff8040Standby|r" end
-    return entry.place == "maybe" and "|cffffd100Maybe|r" or "|cff888888Not going|r"
+    if entry.place == "going" then return ns.Green("Going") end
+    if entry.place == "standby" then return ns.Orange("Standby") end
+    return entry.place == "maybe" and ns.Yellow("Maybe") or ns.Grey("Not going")
 end
 
 -- [role] = { filled, wanted, open, standby }
-function Raids.Slots(raid)
+function Raids.Slots(raid, roster)
     local slots = {}
     for _, role in ipairs(Raids.ROLES) do
         slots[role.key] = { filled = 0, wanted = raid.d[role.key], standby = 0 }
     end
-    for _, entry in ipairs(Raids.Roster(raid)) do
+    for _, entry in ipairs(roster or Raids.Roster(raid)) do
         local slot = slots[entry.signup.d.ro]
         if entry.place == "going" then
             slot.filled = slot.filled + 1
@@ -356,8 +358,8 @@ function Raids.Slots(raid)
     return slots
 end
 
-function Raids.OpenText(raid)
-    local slots, parts, standby = Raids.Slots(raid), {}, 0
+function Raids.OpenText(raid, roster)
+    local slots, parts, standby = Raids.Slots(raid, roster), {}, 0
     for _, role in ipairs(Raids.ROLES) do
         local open = slots[role.key].open
         standby = standby + slots[role.key].standby
@@ -371,11 +373,6 @@ end
 
 -- The week around a time, as seven days of { time (noon), raids, isToday, canPlan }.
 function Raids.Week(anchor)
-    -- Working from noon keeps the date right across daylight saving changes.
-    local function Noon(timestamp)
-        local day = date("*t", timestamp)
-        return time({ year = day.year, month = day.month, day = day.day, hour = 12 }), day.wday
-    end
     local byDate = {}
     for _, raid in ipairs(Raids.List()) do
         local key = date("%Y%m%d", raid.d.s)
@@ -383,12 +380,11 @@ function Raids.Week(anchor)
         table.insert(byDate[key], raid)
     end
 
-    local noon, weekday = Noon(anchor)
-    local offset = (weekday - (CALENDAR_FIRST_WEEKDAY or 1)) % 7
+    local noon, offset = Dates.NoonOf(anchor), Dates.DayOfWeek(anchor)
     local today, latest = date("%Y%m%d", ns.Now()), ns.Now() + (Raids.MAX_DAYS_AHEAD - 1) * ns.DAY
     local days = {}
     for index = 0, 6 do
-        local dayTime = Noon(noon + (index - offset) * ns.DAY)
+        local dayTime = Dates.AddDays(noon, index - offset)
         local key = date("%Y%m%d", dayTime)
         table.insert(days, {
             time = dayTime,
@@ -405,7 +401,7 @@ local function GroupMembers()
     local isRaid = IsInRaid()
     for index = 1, GetNumGroupMembers() do
         local name, second = UnitName((isRaid and "raid" or "party") .. index)
-        if name and not issecretvalue(name) and not issecretvalue(second) then
+        if name and not ns.AnySecret(name, second) then
             members[name] = true
             if second and second ~= "" then members[name .. " " .. second] = true end
         end

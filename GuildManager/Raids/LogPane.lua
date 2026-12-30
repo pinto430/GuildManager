@@ -18,7 +18,7 @@ local function Length(seconds)
 end
 
 local function Result(fight)
-    return fight.k and "|cff40ff40Kill|r" or "|cffff6060Wipe|r"
+    return fight.k and ns.Green("Kill") or "|cffff6060Wipe|r"
 end
 
 local function CreateCheckbox(parent, text, key)
@@ -52,15 +52,14 @@ local function CreateControls(pane)
     controls.stats:SetPoint("TOPLEFT", 270, -34)
     controls.fix = UI.Button(controls, "Turn on", 70, function() TurnOn(controls.cvar) end)
     controls.fix:SetPoint("TOPLEFT", 10, -60)
-    controls.warning = UI.Label(controls, "", "GameFontNormalSmall")
+    controls.warning = UI.Line(controls, "GameFontNormalSmall")
     controls.warning:SetWidth(680)
-    controls.warning:SetWordWrap(false)
 
     function controls:Refresh()
         local isRecording = CombatLog.IsRecording()
         self.toggle:SetText(isRecording and "Stop recording" or "Start recording")
-        self.status:SetText(not isRecording and "|cff888888The combat log is off.|r"
-            or "|cff40ff40Recording the combat log.|r " .. (CombatLog.StopsItself()
+        self.status:SetText(not isRecording and ns.Grey("The combat log is off.")
+            or ns.Green("Recording the combat log.") .. " " .. (CombatLog.StopsItself()
                 and "Stops 5 minutes after you leave the raid." or "Runs until you stop it or log out."))
         self.auto:SetChecked(ns.db.recordCombatLog)
         self.stats:SetChecked(ns.db.recordFights)
@@ -88,14 +87,12 @@ local function CreateFightRow(pane)
         UI.MakeSelectable(row)
         row.result = UI.Label(row, "", "GameFontHighlightSmall")
         row.result:SetPoint("TOPRIGHT", -8, -6)
-        row.title = UI.Label(row, "", "GameFontNormal")
+        row.title = UI.Line(row, "GameFontNormal")
         row.title:SetPoint("TOPLEFT", 8, -5)
         row.title:SetPoint("TOPRIGHT", -80, -5)
-        row.title:SetWordWrap(false)
-        row.info = UI.Label(row, "", "GameFontDisableSmall")
+        row.info = UI.Line(row, "GameFontDisableSmall")
         row.info:SetPoint("TOPLEFT", 8, -21)
         row.info:SetPoint("TOPRIGHT", -8, -21)
-        row.info:SetWordWrap(false)
         row:SetScript("OnClick", function()
             pane.fight = row.item
             pane:Refresh()
@@ -114,7 +111,6 @@ end
 
 local function ShowPlayerTooltip(pane, row)
     local fight, player, metric = pane.fight, row.item.player, Fights.Metric(pane.metric.value)
-    GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     GameTooltip:SetText(player.n)
     for _, other in ipairs(Fights.METRICS) do
         local value = player[other.key] or 0
@@ -143,7 +139,6 @@ local function ShowPlayerTooltip(pane, row)
                 ns.FormatDate(when.at)), 1, 0.82, 0, true)
         end
     end
-    GameTooltip:Show()
 end
 
 local function CreateCells(parent, font)
@@ -159,10 +154,9 @@ end
 
 local function CreateDetail(parent, pane)
     local detail = CreateFrame("Frame", nil, parent)
-    detail.title = UI.Label(detail, "", "GameFontNormalLarge")
+    detail.title = UI.Line(detail, "GameFontNormalLarge")
     detail.title:SetPoint("TOPLEFT", 10, -8)
     detail.title:SetPoint("TOPRIGHT", -170, -8)
-    detail.title:SetWordWrap(false)
     detail.info = UI.Label(detail, "", "GameFontHighlightSmall")
     detail.info:SetPoint("TOPLEFT", 10, -30)
     local remove = UI.Button(detail, "Delete", 70, function()
@@ -186,15 +180,12 @@ local function CreateDetail(parent, pane)
     detail.header:SetPoint("TOPRIGHT", -10, -62)
     detail.header:SetHeight(18)
     detail.cells = CreateCells(detail.header, "GameFontNormalSmall")
-    local body = CreateFrame("Frame", nil, detail, "InsetFrameTemplate")
-    body:SetPoint("TOPLEFT", 6, -82)
-    body:SetPoint("BOTTOMRIGHT", -6, 34)
+    local body = UI.Inset(detail, 82, 34)
     detail.list = UI.List(body, 20, function(row)
         UI.MakeSelectable(row)
         row.selected:Hide()
         row.cells = CreateCells(row, "GameFontHighlightSmall")
-        row:SetScript("OnEnter", function() ShowPlayerTooltip(pane, row) end)
-        row:SetScript("OnLeave", GameTooltip_Hide)
+        UI.Tooltip(row, function() ShowPlayerTooltip(pane, row) end)
     end, function(row, item)
         row.cells[1]:SetText(tostring(item.rank))
         row.cells[2]:SetText(UI.PlayerName(item.player.n, item.player.c))
@@ -212,10 +203,10 @@ local function CreateDetail(parent, pane)
     function detail:Refresh(fight)
         local metric = Fights.Metric(pane.metric.value)
         local compares = metric.key == "d" or metric.key == "h"
-        local deaths = Fights.Total(fight, "x")
+        local deaths = ns.Count(Fights.Total(fight, "x"), "death")
         self.title:SetText(fight.n)
-        self.info:SetText(("%s in %s, %s damage per second, %d death%s"):format(Result(fight), Length(fight.l),
-            Number(Fights.PerSecond(fight, Fights.Total(fight, "d"))), deaths, deaths == 1 and "" or "s"))
+        self.info:SetText(("%s in %s, %s damage per second, %s"):format(Result(fight), Length(fight.l),
+            Number(Fights.PerSecond(fight, Fights.Total(fight, "d"))), deaths))
         local names = { "", "Player", metric.isRate and "Total" or metric.name, metric.isRate and "Per second" or "",
             "Share", compares and "Of best" or "" }
         for index, cell in ipairs(self.cells) do cell:SetText(names[index]) end

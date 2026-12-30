@@ -33,10 +33,9 @@ function ns.CreateManagementPane(parent)
                 band:SetAllPoints()
                 band:SetColorTexture(1, 1, 1, 0.05)
             end
-            row.name = UI.Label(row, "", "GameFontHighlight")
+            row.name = UI.Line(row, "GameFontHighlight")
             row.name:SetPoint("LEFT", 10, 0)
             row.name:SetWidth(NAME_WIDTH - 16)
-            row.name:SetWordWrap(false)
             row.boxes = {}
             for column, permission in ipairs(Permissions.LIST) do
                 local box = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
@@ -45,14 +44,11 @@ function ns.CreateManagementPane(parent)
                 box:SetScript("OnClick", function(self)
                     Permissions.SetRank(row.rank, permission.key, self:GetChecked() and true or false)
                 end)
-                box:SetScript("OnEnter", function()
-                    GameTooltip:SetOwner(box, "ANCHOR_RIGHT")
+                UI.Tooltip(box, function()
                     GameTooltip:SetText(permission.name)
                     GameTooltip:AddLine(permission.help, 1, 1, 1, true)
                     if row.locked then GameTooltip:AddLine("This rank can always do everything.", 1, 0.82, 0, true) end
-                    GameTooltip:Show()
                 end)
-                box:SetScript("OnLeave", GameTooltip_Hide)
                 box:SetMotionScriptsWhileDisabled(true)
                 row.boxes[permission.key] = box
             end

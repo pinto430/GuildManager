@@ -26,12 +26,7 @@ Fights.METRICS = {
 local metrics = {}
 for _, metric in ipairs(Fights.METRICS) do metrics[metric.key] = metric end
 
-local function AnySecret(...)
-    for index = 1, select("#", ...) do
-        if issecretvalue((select(index, ...))) then return true end
-    end
-    return false
-end
+local AnySecret = ns.AnySecret
 
 -- Saved fights, oldest first:
 --   { e encounter ID, n boss, z raid, at time it ended, k true for a kill, l length in seconds,

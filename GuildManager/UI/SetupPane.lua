@@ -8,8 +8,8 @@ local SYNC, CHARACTER, PROFESSIONS, RANKS = 1, 2, 3, 4
 local STEP_NAMES = { "Syncing", "Your character", "Professions", "Ranks" }
 
 local DONE = "|A:common-icon-checkmark:14:14|a "
-local WAITING = "|cffffd100-|r  "
-local PROBLEM = "|cffff4040!|r  "
+local WAITING = ns.Yellow("-") .. "  "
+local PROBLEM = ns.Red("!") .. "  "
 
 function ns.IsSetupDone()
     return ns.db.setupDone[UnitGUID("player")] == true
@@ -38,7 +38,7 @@ local function SyncChecks()
         table.insert(checks, { WAITING, "Nobody else with the addon seen yet",
             "That's fine if you are the first. You sync by yourself once someone else is online with it." })
     else
-        table.insert(checks, { DONE, ("%d other member%s with the addon"):format(count, count == 1 and "" or "s"),
+        table.insert(checks, { DONE, ns.Count(count, "other member") .. " with the addon",
             "Your data is passed on by them too, even while you are offline." })
         table.insert(checks, minutes
             and { DONE, "Up to date", ("Last confirmed %d min ago."):format(minutes) }
@@ -115,8 +115,7 @@ local function CreateAltForm(parent)
         end
         self.unlink:SetShown(main ~= nil)
         if self.unknown then
-            self.status:SetText(("|cffff4040Nobody in the guild is called %s. Enter the full name.|r")
-                :format(self.unknown))
+            self.status:SetText(ns.Red(("Nobody in the guild is called %s. Enter the full name."):format(self.unknown)))
         elseif not main then
             self.status:SetText("Not linked. The guild sees each character by itself.")
         else

@@ -21,6 +21,49 @@ function UI.Label(parent, text, font)
     return label
 end
 
+-- A label that is cut off instead of wrapping.
+function UI.Line(parent, font)
+    local line = UI.Label(parent, "", font)
+    line:SetWordWrap(false)
+    return line
+end
+
+-- A square picture at the left of a row.
+function UI.RowIcon(row, size, left)
+    local icon = row:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(size, size)
+    icon:SetPoint("LEFT", left, 0)
+    return icon
+end
+
+-- A sunken box that fills the parent's width, from some way below its top to some way above its
+-- bottom.
+function UI.Inset(parent, top, bottom)
+    local inset = CreateFrame("Frame", nil, parent, "InsetFrameTemplate")
+    inset:SetPoint("TOPLEFT", 6, -top)
+    inset:SetPoint("BOTTOMRIGHT", -6, bottom)
+    return inset
+end
+
+-- fill(frame) adds the lines to GameTooltip. It returns false if there's nothing to show.
+function UI.Tooltip(frame, fill)
+    frame:SetScript("OnEnter", function()
+        GameTooltip:SetOwner(frame, "ANCHOR_RIGHT")
+        if fill(frame) == false then
+            GameTooltip:Hide()
+        else
+            GameTooltip:Show()
+        end
+    end)
+    frame:SetScript("OnLeave", GameTooltip_Hide)
+end
+
+-- The tooltip of an item. getItem() returns it, or nil for none.
+function UI.ItemTooltip(frame, getItem)
+    frame:SetScript("OnEnter", function() UI.ShowItemTooltip(frame, getItem()) end)
+    frame:SetScript("OnLeave", GameTooltip_Hide)
+end
+
 function UI.EditBox(parent, width, hint, maxBytes)
     local box = CreateFrame("EditBox", nil, parent, "InputBoxInstructionsTemplate")
     box:SetSize(width, 20)
@@ -228,9 +271,9 @@ end
 -- Whether a player is online, on this character or another. isLong names the other one.
 function UI.OnlineText(name, isLong)
     local current = ns.Members.OnlineAs(name)
-    if not current then return "|cff888888Offline|r" end
-    if current == name then return "|cff40ff40Online|r" end
-    return "|cff40ff40" .. (isLong and "Online as " .. current or "On alt") .. "|r"
+    if not current then return ns.Grey("Offline") end
+    if current == name then return ns.Green("Online") end
+    return ns.Green(isLong and "Online as " .. current or "On alt")
 end
 
 -- Starts a whisper to the character the player is on.
@@ -354,22 +397,19 @@ hooksecurefunc("HandleModifiedItemClick", function(link)
     end
 end)
 
--- Asks for a whole number above 0.
-function UI.AskNumber(question, onAccept)
-    StaticPopup_ShowCustomGenericInputBox({
-        text = "%s", text_arg1 = question, acceptText = ACCEPT, cancelText = CANCEL, maxLetters = 4,
-        callback = function(text)
-            local number = tonumber(text)
-            if number and number >= 1 then onAccept(math.floor(number)) end
-        end,
-    })
-end
-
 function UI.AskText(question, maxLetters, onAccept)
     StaticPopup_ShowCustomGenericInputBox({
         text = "%s", text_arg1 = question, acceptText = ACCEPT, cancelText = CANCEL, maxLetters = maxLetters,
         callback = onAccept,
     })
+end
+
+-- Asks for a whole number above 0.
+function UI.AskNumber(question, onAccept)
+    UI.AskText(question, 4, function(text)
+        local number = tonumber(text)
+        if number and number >= 1 then onAccept(math.floor(number)) end
+    end)
 end
 
 -- A window with selected text to copy. Addons can't use the clipboard or open web pages.

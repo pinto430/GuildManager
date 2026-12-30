@@ -24,26 +24,22 @@ local function CreateCard(column, index, onOpen)
     card.mine:SetPoint("TOPRIGHT", -5, -5)
     card.server = UI.Label(card, "", "GameFontDisableSmall")
     card.server:SetPoint("TOPLEFT", 5, -18)
-    card.title = UI.Label(card, "", "GameFontNormalSmall")
+    card.title = UI.Line(card, "GameFontNormalSmall")
     card.title:SetPoint("TOPLEFT", 5, -34)
     card.title:SetPoint("TOPRIGHT", -5, -34)
-    card.title:SetWordWrap(false)
     card.count = UI.Label(card, "", "GameFontDisableSmall")
     card.count:SetPoint("TOPLEFT", 5, -49)
 
     card:SetScript("OnClick", function() onOpen(card.raid.id) end)
-    card:SetScript("OnEnter", function()
+    UI.Tooltip(card, function()
         local raid = card.raid
-        GameTooltip:SetOwner(card, "ANCHOR_RIGHT")
         GameTooltip:SetText(raid.d.t)
         GameTooltip:AddLine(ns.FormatRaidTime(raid.d.s), 1, 1, 1)
         GameTooltip:AddLine("Led by " .. raid.a, 1, 1, 1)
         GameTooltip:AddLine(Raids.OpenText(raid), 1, 1, 1, true)
         local problem = ns.Lockouts.Problem(ns.me, raid)
         if problem then GameTooltip:AddLine(problem, 1, 0.5, 0.25, true) end
-        GameTooltip:Show()
     end)
-    card:SetScript("OnLeave", GameTooltip_Hide)
     return card
 end
 
@@ -52,10 +48,11 @@ local function UpdateCard(card, raid)
     card.time:SetText(date("%H:%M", raid.d.s))
     local server = ns.FormatServerTime(raid.d.s)
     card.server:SetText(server and server .. " server" or "")
-    card.mine:SetText(Raids.MyPlaceText(raid))
+    local roster = Raids.Roster(raid)
+    card.mine:SetText(Raids.MyPlaceText(raid, roster))
     card.title:SetText(raid.d.t)
     local filled, wanted, standby = 0, 0, 0
-    for _, slot in pairs(Raids.Slots(raid)) do
+    for _, slot in pairs(Raids.Slots(raid, roster)) do
         filled, wanted, standby = filled + slot.filled, wanted + slot.wanted, standby + slot.standby
     end
     card.count:SetText(standby > 0 and ("%d/%d, +%d standby"):format(filled, wanted, standby)
@@ -72,14 +69,11 @@ local function CreateReset(column)
     reset.text = UI.Label(reset, "", "GameFontHighlightSmall")
     reset.text:SetPoint("CENTER")
     reset:EnableMouse(true)
-    reset:SetScript("OnEnter", function()
-        GameTooltip:SetOwner(reset, "ANCHOR_RIGHT")
+    UI.Tooltip(reset, function()
         GameTooltip:SetText("Raids reset")
         GameTooltip:AddLine(ns.FormatRaidTime(reset.time), 1, 1, 1)
         GameTooltip:AddLine("Every raid can be done again after this, once per character.", 1, 1, 1, true)
-        GameTooltip:Show()
     end)
-    reset:SetScript("OnLeave", GameTooltip_Hide)
     return reset
 end
 
@@ -131,7 +125,7 @@ function ns.CreateRaidWeek(parent, onOpen, onCreate)
         for index, day in ipairs(days) do
             local column = self.columns[index]
             column.day = day.time
-            column.name:SetText((day.isToday and "|cff40ff40%s|r" or "%s"):format(date("%a %d", day.time)))
+            column.name:SetText((day.isToday and ns.Green("%s") or "%s"):format(date("%a %d", day.time)))
             column.background:SetColorTexture(1, 1, 1, day.isToday and 0.10 or 0.04)
             column.add:SetShown(canCreate and day.canPlan)
             for number = 1, math.max(#column.cards, math.min(#day.raids, MAX_CARDS)) do

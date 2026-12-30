@@ -4,17 +4,11 @@ local _, ns = ...
 local CATCH_UP_DELAY = 5
 
 local caughtUp = { R = 0, L = 0 }
-local summaryPending = false
-
-local function Plural(count, word)
-    return ("%d new %s%s"):format(count, word, count == 1 and "" or "s")
-end
 
 local function PrintSummary()
-    summaryPending = false
     local parts = {}
-    if caughtUp.R > 0 then table.insert(parts, Plural(caughtUp.R, "raid")) end
-    if caughtUp.L > 0 then table.insert(parts, Plural(caughtUp.L, "sale or request")) end
+    if caughtUp.R > 0 then table.insert(parts, ns.Count(caughtUp.R, "new raid")) end
+    if caughtUp.L > 0 then table.insert(parts, ns.Count(caughtUp.L, "new sale or request")) end
     caughtUp.R, caughtUp.L = 0, 0
     if parts[1] then
         ns.Print(table.concat(parts, " and ") .. " while you were away. Type /gman to look.")
@@ -32,8 +26,8 @@ local function DescribeNew(record)
         local action = data.ty == "s" and "is selling" or "is looking for"
         return ("%s %s %s x%d."):format(record.a, action, data.it.n, data.it.q)
     end
-    local parent = ns.Store.Get(record.p)
-    if not parent or parent.x or parent.a ~= ns.me then return nil end
+    local parent = ns.Store.GetLive(record.p)
+    if not parent or parent.a ~= ns.me then return nil end
     if record.k == "S" then
         return ("%s answered for %s: %s, %s."):format(record.a, parent.d.t,
             ns.Raids.STATUS_NAMES[data.st], ns.Raids.Role(data.ro).name)
@@ -44,10 +38,8 @@ end
 -- Tells us when we move between standby and a spot. Places are saved, so this also works
 -- for changes made while we were offline.
 local PLACE_DELAY = 3 -- several sign-ups can arrive together
-local placeCheckPending = false
 
 local function CheckPlaces()
-    placeCheckPending = false
     if not ns.Store.IsOpen() then return end
     local before, now = ns.db.places[ns.me] or {}, {}
     for _, raid in ipairs(ns.Raids.List()) do
@@ -70,11 +62,7 @@ local function CheckPlaces()
     ns.db.places[ns.me] = now
 end
 
-ns.On("changed", function()
-    if placeCheckPending then return end
-    placeCheckPending = true
-    C_Timer.After(PLACE_DELAY, CheckPlaces)
-end)
+ns.On("changed", function() ns.Soon(PLACE_DELAY, CheckPlaces) end)
 
 -- isLive is true for changes made just now, false for ones we are catching up on.
 ns.On("received", function(record, old, isLive)
@@ -87,9 +75,6 @@ ns.On("received", function(record, old, isLive)
         if text then ns.Print(text) end
     elseif caughtUp[record.k] then
         caughtUp[record.k] = caughtUp[record.k] + 1
-        if not summaryPending then
-            summaryPending = true
-            C_Timer.After(CATCH_UP_DELAY, PrintSummary)
-        end
+        ns.Soon(CATCH_UP_DELAY, PrintSummary)
     end
 end)

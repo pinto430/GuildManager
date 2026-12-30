@@ -9,7 +9,7 @@ local _, ns = ...
 local Lockouts = {}
 ns.Lockouts = Lockouts
 
-local Store, Profiles, Raids, Dates = ns.Store, ns.Profiles, ns.Raids, ns.Dates
+local Profiles, Raids, Dates = ns.Profiles, ns.Raids, ns.Dates
 
 local WEEK = 7 * ns.DAY
 local HOUR = 60 * 60
@@ -67,8 +67,8 @@ end
 
 -- Someone's locks that haven't ended, or nil if unknown.
 function Lockouts.Of(name)
-    local record = Store.Get(name .. "/member")
-    local list = name == ns.me and Lockouts.Mine() or record and not record.x and record.d.k
+    local record = ns.Members.Get(name)
+    local list = name == ns.me and Lockouts.Mine() or record and record.d.k
     if not list then return nil end
     local active = {}
     for _, lock in ipairs(list) do
@@ -80,11 +80,11 @@ end
 -- Someone's locks as text, such as "Hyjal Summit (8 bosses)".
 function Lockouts.Describe(name)
     local locks, parts = Lockouts.Of(name), {}
-    if not locks then return "|cff888888Not shared yet|r" end
+    if not locks then return ns.Grey("Not shared yet") end
     for _, lock in ipairs(locks) do
-        table.insert(parts, ("%s (%d boss%s)"):format(Profiles.Raid(lock.r).name, lock.b, lock.b == 1 and "" or "es"))
+        table.insert(parts, ("%s (%s)"):format(Profiles.Raid(lock.r).name, ns.Count(lock.b, "boss", "bosses")))
     end
-    return parts[1] and table.concat(parts, ", ") or "|cff888888Nothing this week|r"
+    return parts[1] and table.concat(parts, ", ") or ns.Grey("Nothing this week")
 end
 
 -- Weekly reset ---------------------------------------------------------------------------
@@ -122,8 +122,8 @@ local function OtherSignup(name, raid)
     for _, other in ipairs(Raids.List()) do
         if other.id ~= raid.id and other.d.pf == raid.d.pf and other.a ~= raid.a
             and IsSameWeek(other.d.s, raid.d.s) then
-            local signup = Store.Get(other.id .. ":" .. name)
-            if signup and not signup.x and signup.d.st == "y" then return other end
+            local signup = Raids.SignupOf(other, name)
+            if signup and signup.d.st == "y" then return other end
         end
     end
 end
@@ -152,8 +152,7 @@ local function Read()
     local found = {}
     for index = 1, GetNumSavedInstances() do
         local _, id, left, _, isLocked, _, _, _, _, _, _, killed, _, map = GetSavedInstanceInfo(index)
-        if issecretvalue(id) or issecretvalue(left) or issecretvalue(isLocked) or issecretvalue(killed)
-            or issecretvalue(map) then return end
+        if ns.AnySecret(id, left, isLocked, killed, map) then return end
         local key = map and keyByMap[map]
         if key and isLocked and left > 0 then
             found[key] = { r = key, u = ToHour(ns.Now() + left), i = id or 0, b = killed or 0 }

@@ -16,16 +16,14 @@ local function CreateMemberRow(pane)
         row.heading:SetPoint("LEFT", 8, 0)
         row.count = UI.Label(row, "", "GameFontDisableSmall")
         row.count:SetPoint("RIGHT", -8, 0)
-        row.name = UI.Label(row, "", "GameFontHighlight")
+        row.name = UI.Line(row, "GameFontHighlight")
         row.name:SetPoint("LEFT", 26, 0)
         row.name:SetWidth(150)
-        row.name:SetWordWrap(false)
         row.skill = UI.Label(row, "", "GameFontHighlightSmall")
         row.skill:SetPoint("LEFT", row.name, "RIGHT", 6, 0)
-        row.special = UI.Label(row, "", "GameFontNormalSmall")
+        row.special = UI.Line(row, "GameFontNormalSmall")
         row.special:SetPoint("LEFT", 212, 0)
         row.special:SetWidth(115)
-        row.special:SetWordWrap(false)
         row.online = UI.Label(row, "", "GameFontHighlightSmall")
         row.online:SetPoint("RIGHT", -8, 0)
         row:SetScript("OnClick", function()
@@ -38,15 +36,12 @@ local function CreateMemberRow(pane)
             end
             pane:Refresh()
         end)
-        row:SetScript("OnEnter", function()
+        UI.Tooltip(row, function()
             local main = row.item.record and Members.AltOf(row.item.record.a)
-            if not main then return end
-            GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+            if not main then return false end
             GameTooltip:SetText(row.item.record.a)
             GameTooltip:AddLine("Alt of " .. main, 1, 1, 1)
-            GameTooltip:Show()
         end)
-        row:SetScript("OnLeave", GameTooltip_Hide)
     end
 end
 
@@ -57,7 +52,7 @@ local function UpdateMemberRow(pane)
         row.selected:SetShown(not group and item == pane.selected)
         if group then
             row.heading:SetText((item.isCollapsed and "+  " or "-  ") .. group.name)
-            row.count:SetText(("%d member%s"):format(#group.members, #group.members == 1 and "" or "s"))
+            row.count:SetText(ns.Count(#group.members, "member"))
             row.name:SetText("")
             row.skill:SetText("")
             row.special:SetText("")
@@ -67,10 +62,10 @@ local function UpdateMemberRow(pane)
         row.heading:SetText("")
         row.count:SetText("")
         row.name:SetText(UI.PlayerName(item.record.a, item.record.d.c)
-            .. (Members.AltOf(item.record.a) and " |cff888888(alt)|r" or ""))
+            .. (Members.AltOf(item.record.a) and " " .. ns.Grey("(alt)") or ""))
         row.skill:SetText(tostring(item.entry.k))
-        row.special:SetText(item.matches and ("|cffffffff%d match%s|r"):format(item.matches,
-            item.matches == 1 and "" or "es") or Professions.Specialization(item.entry) or "")
+        row.special:SetText(item.matches and "|cffffffff" .. ns.Count(item.matches, "match", "matches") .. "|r"
+            or Professions.Specialization(item.entry) or "")
         row.online:SetText(UI.OnlineText(item.record.a))
     end
 end
@@ -78,7 +73,6 @@ end
 local function ShowRecipeTooltip(row)
     local recipe = row.item
     local details = Professions.Details(recipe.id)
-    GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     if details.item then
         GameTooltip:SetHyperlink("item:" .. details.item)
     else
@@ -92,7 +86,6 @@ local function ShowRecipeTooltip(row)
             GameTooltip:AddLine(("%s x%d"):format(UI.ItemName(reagent), reagent.q), 1, 1, 1)
         end
     end
-    GameTooltip:Show()
 end
 
 -- Starts a request in the Market for what a recipe makes. Enchants make no item, so they are
@@ -107,14 +100,11 @@ end
 
 local function RequestButton(row, text, width, title, explanation, onClick)
     local button = UI.Button(row, text, width, onClick)
-    button:SetScript("OnEnter", function()
-        GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+    UI.Tooltip(button, function()
         GameTooltip:SetText(title)
         GameTooltip:AddLine(Permissions.Can(ns.me, "request") and explanation
             or "Your guild rank can't post requests.", 1, 1, 1, true)
-        GameTooltip:Show()
     end)
-    button:SetScript("OnLeave", GameTooltip_Hide)
     button:SetMotionScriptsWhileDisabled(true)
     return button
 end
@@ -130,15 +120,11 @@ local function CreateRecipeRow(row)
     row.mats:SetPoint("RIGHT", -32, 0)
     row.bound = UI.Label(row, "BoP", "GameFontDisableSmall")
     row.bound:SetPoint("RIGHT", -6, 0)
-    row.icon = row:CreateTexture(nil, "ARTWORK")
-    row.icon:SetSize(18, 18)
-    row.icon:SetPoint("LEFT", 6, 0)
-    row.name = UI.Label(row, "", "GameFontHighlight")
+    row.icon = UI.RowIcon(row, 18, 6)
+    row.name = UI.Line(row, "GameFontHighlight")
     row.name:SetPoint("LEFT", 30, 0)
     row.name:SetPoint("RIGHT", row.mats, "LEFT", -6, 0)
-    row.name:SetWordWrap(false)
-    row:SetScript("OnEnter", ShowRecipeTooltip)
-    row:SetScript("OnLeave", GameTooltip_Hide)
+    UI.Tooltip(row, ShowRecipeTooltip)
 end
 
 local function UpdateRecipeRow(row, item)
@@ -155,21 +141,17 @@ end
 
 local function CreateDetail(parent, pane)
     local detail = CreateFrame("Frame", nil, parent)
-    detail.name = UI.Label(detail, "", "GameFontNormalLarge")
+    detail.name = UI.Line(detail, "GameFontNormalLarge")
     detail.name:SetPoint("TOPLEFT", 10, -8)
     detail.name:SetPoint("TOPRIGHT", -106, -8)
-    detail.name:SetWordWrap(false)
     detail.info = UI.Label(detail, "", "GameFontHighlight")
     detail.info:SetPoint("TOPLEFT", 10, -30)
-    detail.others = UI.Label(detail, "", "GameFontDisableSmall")
+    detail.others = UI.Line(detail, "GameFontDisableSmall")
     detail.others:SetPoint("TOPLEFT", 10, -50)
     detail.others:SetPoint("TOPRIGHT", -10, -50)
-    detail.others:SetWordWrap(false)
     detail.whisper = UI.Button(detail, "Whisper", 90, function() UI.Whisper(pane.selected.record.a) end)
     detail.whisper:SetPoint("TOPRIGHT", -8, -8)
-    local body = CreateFrame("Frame", nil, detail, "InsetFrameTemplate")
-    body:SetPoint("TOPLEFT", 6, -68)
-    body:SetPoint("BOTTOMRIGHT", -6, 4)
+    local body = UI.Inset(detail, 68, 4)
     detail.recipes = UI.List(body, 22, CreateRecipeRow, UpdateRecipeRow)
     detail.recipes:SetPoint("TOPLEFT", 4, -4)
     detail.recipes:SetPoint("BOTTOMRIGHT", -4, 4)
@@ -181,7 +163,7 @@ local function CreateDetail(parent, pane)
         local special = Professions.Specialization(entry)
         local title = entry.n .. (special and " (" .. special .. ")" or "")
         self.info:SetText(("%s  %d / %d%s"):format(title, entry.k, entry.m,
-            all and ("  |cff888888(%d recipe%s)|r"):format(#all, #all == 1 and "" or "s") or ""))
+            all and "  " .. ns.Grey("(" .. ns.Count(#all, "recipe") .. ")") or ""))
         local others = {}
         for _, other in ipairs(record.d.p) do
             if other.s ~= entry.s then table.insert(others, ("%s %d"):format(other.n, other.k)) end
@@ -218,10 +200,9 @@ function ns.CreateProfessionView(parent)
     pane.list:SetPoint("TOPLEFT", 4, -40)
     pane.list:SetPoint("BOTTOMLEFT", 4, 28)
     pane.list:SetWidth(LIST_WIDTH)
-    pane.unread = UI.Label(pane, "", "GameFontNormalSmall")
+    pane.unread = UI.Line(pane, "GameFontNormalSmall")
     pane.unread:SetPoint("BOTTOMLEFT", 10, 10)
     pane.unread:SetPoint("BOTTOMRIGHT", -10, 10)
-    pane.unread:SetWordWrap(false)
     pane.detail = CreateDetail(pane, pane)
     pane.detail:SetPoint("TOPLEFT", LIST_WIDTH + 8, 0)
     pane.detail:SetPoint("BOTTOMRIGHT", 0, 28)

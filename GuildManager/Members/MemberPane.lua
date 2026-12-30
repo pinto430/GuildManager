@@ -9,7 +9,7 @@ local HAS, LACKS = "|A:common-icon-checkmark:14:14|a", "|A:common-icon-redx:14:1
 
 local function SpecName(key)
     local spec = Profiles.Spec(key)
-    return spec and Profiles.ShortName(spec) or "|cff888888Not set|r"
+    return spec and Profiles.ShortName(spec) or ns.Grey("Not set")
 end
 
 -- Attunements and keys -------------------------------------------------------------------
@@ -21,8 +21,7 @@ local function CreateAttunementRow(row)
     row.place:SetPoint("LEFT", 26, 0)
     row.name = UI.Label(row, "", "GameFontDisableSmall")
     row.name:SetPoint("RIGHT", -6, 0)
-    row:SetScript("OnEnter", function() UI.ShowItemTooltip(row, row.item.attunement) end)
-    row:SetScript("OnLeave", GameTooltip_Hide)
+    UI.ItemTooltip(row, function() return row.item.attunement end)
 end
 
 local function UpdateAttunementRow(row, item)
@@ -59,31 +58,26 @@ local function CreateMemberRow(pane)
             pane:Refresh()
         end)
         row.toggle:SetPoint("LEFT", 2, 0)
-        row.name = UI.Label(row, "", "GameFontHighlight")
-        row.name:SetWordWrap(false)
+        row.name = UI.Line(row, "GameFontHighlight")
         row.level = UI.Label(row, "", "GameFontHighlightSmall")
         row.level:SetPoint("LEFT", 170, 0)
-        row.spec = UI.Label(row, "", "GameFontHighlightSmall")
+        row.spec = UI.Line(row, "GameFontHighlightSmall")
         row.spec:SetPoint("LEFT", 200, 0)
         row.spec:SetWidth(165)
-        row.spec:SetWordWrap(false)
         row.online = UI.Label(row, "", "GameFontHighlightSmall")
         row.online:SetPoint("RIGHT", -8, 0)
         row:SetScript("OnClick", function()
             pane.selectedID = row.item.record.id
             pane:Refresh()
         end)
-        row:SetScript("OnEnter", function()
+        UI.Tooltip(row, function()
             local name = row.item.record.a
             local names = Members.Characters(name)
-            if #names == 1 then return end
-            GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+            if #names == 1 then return false end
             GameTooltip:SetText(name)
             GameTooltip:AddLine("Main: " .. names[1], 1, 1, 1)
             GameTooltip:AddLine("Alts: " .. table.concat(names, ", ", 2), 1, 1, 1, true)
-            GameTooltip:Show()
         end)
-        row:SetScript("OnLeave", GameTooltip_Hide)
     end
 end
 
@@ -97,7 +91,7 @@ local function UpdateMemberRow(pane)
         row.name:SetWidth(item.isAlt and 124 or 136)
         row.selected:SetShown(record == pane.selected)
         row.name:SetText(UI.PlayerName(record.a, data.c)
-            .. (Members.AltOf(record.a) and " |cff888888(alt)|r" or ""))
+            .. (Members.AltOf(record.a) and " " .. ns.Grey("(alt)") or ""))
         row.level:SetText(tostring(data.l))
         row.spec:SetText(SpecName(data.s) .. (data.o and " / " .. SpecName(data.o) or ""))
         row.online:SetText(UI.OnlineText(record.a))
@@ -110,20 +104,17 @@ local FIELDS = { "Level", "Primary spec", "Secondary", "Professions", "Raids", "
 
 local function ProfessionText(name)
     local parts = {}
-    for _, record in ipairs(ns.Professions.List()) do
-        if record.a == name then
-            for _, entry in ipairs(record.d.p) do
-                local special = ns.Professions.Specialization(entry)
-                table.insert(parts, ("%s %d%s"):format(entry.n, entry.k, special and " (" .. special .. ")" or ""))
-            end
-        end
+    local record = ns.Professions.Get(name)
+    for _, entry in ipairs(record and record.d.p or {}) do
+        local special = ns.Professions.Specialization(entry)
+        table.insert(parts, ("%s %d%s"):format(entry.n, entry.k, special and " (" .. special .. ")" or ""))
     end
-    return parts[1] and table.concat(parts, ", ") or "|cff888888None shared|r"
+    return parts[1] and table.concat(parts, ", ") or ns.Grey("None shared")
 end
 
 local function RaidText(name)
     local attended, total, days = Members.Attendance(name)
-    if total == 0 then return ("|cff888888None recorded in the last %d days|r"):format(days) end
+    if total == 0 then return ns.Grey(("None recorded in the last %d days"):format(days)) end
     return ("%d of %d in the last %d days"):format(attended, total, days)
 end
 
@@ -131,15 +122,14 @@ end
 local function AltText(name)
     local main, names = Members.AltOf(name), Members.Characters(name)
     if main then return "Alt of", main end
-    return "Alts", names[2] and table.concat(names, ", ", 2) or "|cff888888None linked|r"
+    return "Alts", names[2] and table.concat(names, ", ", 2) or ns.Grey("None linked")
 end
 
 local function CreateDetail(parent, pane)
     local detail = CreateFrame("Frame", nil, parent)
-    detail.name = UI.Label(detail, "", "GameFontNormalLarge")
+    detail.name = UI.Line(detail, "GameFontNormalLarge")
     detail.name:SetPoint("TOPLEFT", 10, -12)
     detail.name:SetPoint("TOPRIGHT", -106, -12)
-    detail.name:SetWordWrap(false)
     detail.status = UI.Label(detail, "", "GameFontDisableSmall")
     detail.status:SetPoint("TOPLEFT", 10, -34)
     detail.whisper = UI.Button(detail, "Whisper", 90, function() UI.Whisper(pane.selected.a) end)
@@ -151,10 +141,9 @@ local function CreateDetail(parent, pane)
     for index, field in ipairs(FIELDS) do
         local label = UI.Label(detail, field)
         label:SetPoint("TOPLEFT", 10, -58 - (index - 1) * 20)
-        local value = UI.Label(detail, "", "GameFontHighlightSmall")
+        local value = UI.Line(detail, "GameFontHighlightSmall")
         value:SetPoint("TOPLEFT", 96, -58 - (index - 1) * 20)
         value:SetPoint("TOPRIGHT", -8, -58 - (index - 1) * 20)
-        value:SetWordWrap(false)
         detail.values[index] = value
         detail.lastLabel = label
     end
@@ -165,9 +154,7 @@ local function CreateDetail(parent, pane)
         .. "for the group.", "GameFontDisableSmall")
     note:SetPoint("TOPLEFT", 10, -226)
     note:SetPoint("TOPRIGHT", -8, -226)
-    local body = CreateFrame("Frame", nil, detail, "InsetFrameTemplate")
-    body:SetPoint("TOPLEFT", 6, -254)
-    body:SetPoint("BOTTOMRIGHT", -6, 4)
+    local body = UI.Inset(detail, 254, 4)
     detail.attunements = ns.CreateAttunementList(body)
     detail.attunements:SetPoint("TOPLEFT", 4, -4)
     detail.attunements:SetPoint("BOTTOMRIGHT", -4, 4)
@@ -182,7 +169,7 @@ local function CreateDetail(parent, pane)
         self.lastLabel:SetText(altLabel)
         local texts = {
             ("%d%s"):format(data.l, data.i > 0 and (", item level %d"):format(data.i) or ""),
-            SpecName(data.s), data.o and SpecName(data.o) or "|cff888888None|r",
+            SpecName(data.s), data.o and SpecName(data.o) or ns.Grey("None"),
             ProfessionText(name), RaidText(name), ns.Lockouts.Describe(name), alts,
         }
         for index, value in ipairs(self.values) do value:SetText(texts[index]) end

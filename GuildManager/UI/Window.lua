@@ -100,10 +100,9 @@ local function CreateWindow()
     sync:SetPoint("RIGHT", settings, "LEFT", -4, 0)
     local setup = UI.Button(frame, "Setup", 60, function() ns.OpenSetup() end)
     setup:SetPoint("RIGHT", sync, "LEFT", -4, 0)
-    frame.status = UI.Label(frame, "", "GameFontDisableSmall")
+    frame.status = UI.Line(frame, "GameFontDisableSmall")
     frame.status:SetPoint("BOTTOMLEFT", 12, 11)
     frame.status:SetPoint("BOTTOMRIGHT", -248, 11)
-    frame.status:SetWordWrap(false)
 
     -- Bag contents matter for the required items pane.
     frame:RegisterEvent("BAG_UPDATE_DELAYED")

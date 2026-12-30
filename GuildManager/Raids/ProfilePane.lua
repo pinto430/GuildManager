@@ -83,7 +83,7 @@ function ns.CreateProfilePane(parent, specOptions, onDone)
         self.reset:SetShown(list ~= nil)
         self.status:SetText((list and "Changed by your guild." or "The addon's default list.")
             .. (record and ("  Last saved by %s, %s."):format(record.a, ns.FormatTime(record.r)) or "")
-            .. (Draft().isChanged and "  |cffffd100Not saved yet.|r" or ""))
+            .. (Draft().isChanged and "  " .. ns.Yellow("Not saved yet.") or ""))
     end
 
     function pane:ShowList()

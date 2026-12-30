@@ -35,6 +35,11 @@ function Dates.AddDays(noon, days)
     return Dates.NoonOf(noon + days * ns.DAY)
 end
 
+-- How many days into the week a day is, as weeks start in the player's calendar. 0 to 6.
+function Dates.DayOfWeek(timestamp)
+    return (date("*t", timestamp).wday - (CALENDAR_FIRST_WEEKDAY or 1)) % 7
+end
+
 -- Noon on the first day of a month, some months after the given day's.
 function Dates.MonthStart(timestamp, months)
     local day = date("*t", timestamp)

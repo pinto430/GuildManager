@@ -1814,6 +1814,9 @@ Test("alts are shown with their main", function()
     world.Run(12)
 
     -- The same account, on another character
+    local annas = PlanRaid(anna, "Onyxia's Lair")
+    local listing = anna.ns.Market.Save(nil, { ty = "w", it = { n = "Copper Ore", q = 2 }, pr = 0, n = "" })
+    world.Run(3)
     local saved = world.Logout(anna)
     local cora = world.Join("Cora Lake", { db = saved, rank = 3 })
     cora.Fire("PLAYER_ENTERING_WORLD")
@@ -1841,6 +1844,22 @@ Test("alts are shown with their main", function()
     search:SetText("cora")
     assert(Shows(bert, "Showing 1.") and Shows(bert, "Alt of"), "found by the alt's name")
 
+    -- Whispers about a raid or listing follow its author to the alt
+    local function Open(id)
+        for _, frame in ipairs(bert.frames) do
+            if frame.item and frame.item.id == id and frame:IsVisible() then return frame._scripts.OnClick(frame) end
+        end
+        error("no row for " .. id, 2)
+    end
+    bert.whispers = {}
+    Click(bert, "Raids")
+    Open(annas.id)
+    Click(bert, "Whisper leader")
+    Click(bert, "Market")
+    Open(listing.id)
+    Click(bert, "Whisper")
+    Equal(table.concat(bert.whispers, ", "), "Cora Lake, Cora Lake", "raid leader and listing")
+
     -- Two characters in one raid
     local raid = PlanRaid(bert, "Molten Core")
     world.Run(3)
@@ -1850,6 +1869,7 @@ Test("alts are shown with their main", function()
     anna = world.Join("Anna Stone", { db = saved })
     world.Run(30)
     anna.env.SlashCmdList.GUILDMANAGER("")
+    anna.ns.Raids.Cancel(annas.id)
     world.Run(1)
     Click(anna, "Raids")
     assert(Shows(anna, "Also signed up: Cora Lake."), "told before signing up twice")

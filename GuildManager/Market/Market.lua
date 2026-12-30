@@ -158,11 +158,9 @@ local function Resolve(listing, name, isDone)
                 Store.Delete(listing.id)
                 return
             end
-            local data = {}
-            for key, value in pairs(listing.d) do data[key] = value end
+            local data = ns.Copy(listing.d)
             data.it = { i = item.i, n = item.n, q = left }
-            data.rx = {}
-            for other, revision in pairs(listing.d.rx or {}) do data.rx[other] = revision end
+            data.rx = ns.Copy(listing.d.rx or {})
             data.rx[name] = entry.claim.r
             Store.Put("L", listing.id, nil, data, listing.e)
             return
@@ -180,8 +178,8 @@ end
 
 -- Our own open claim, or nil.
 function Market.MyClaim(listing)
-    local claim = Store.Get(listing.id .. ":" .. ns.me)
-    return claim and not claim.x and IsOpenClaim(listing, claim) and claim or nil
+    local claim = Store.GetLive(listing.id .. ":" .. ns.me)
+    return claim and IsOpenClaim(listing, claim) and claim or nil
 end
 
 function Market.Claim(listing, quantity, note)

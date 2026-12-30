@@ -77,7 +77,7 @@ end
 
 function CombatLog.Check()
     local _, instanceType, _, _, _, _, _, map = GetInstanceInfo()
-    if issecretvalue(instanceType) or issecretvalue(map) then return end
+    if ns.AnySecret(instanceType, map) then return end
     local isWanted = ns.db.recordCombatLog
     if instanceType == "raid" and isWanted then
         leftAt = nil
@@ -111,7 +111,7 @@ function CombatLog.SetRecording(isWanted)
         return false
     end
     local _, instanceType, _, _, _, _, _, map = GetInstanceInfo()
-    local isRaid = not issecretvalue(instanceType) and not issecretvalue(map) and instanceType == "raid"
+    local isRaid = not ns.AnySecret(instanceType, map) and instanceType == "raid"
     leftAt = nil
     if isWanted then
         ns.db.logPause = nil

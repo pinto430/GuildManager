@@ -29,9 +29,9 @@ local WORDING = {
 
 local function StatusText(listing)
     local status, claimed = Market.Status(listing)
-    if status == "pending" then return "|cffff8040Pending|r" end
-    if status == "part" then return ("|cffffd100%d of %d claimed|r"):format(claimed, listing.d.it.q) end
-    return "|cff40ff40Open|r"
+    if status == "pending" then return ns.Orange("Pending") end
+    if status == "part" then return ns.Yellow(("%d of %d claimed"):format(claimed, listing.d.it.q)) end
+    return ns.Green("Open")
 end
 
 -- The list -------------------------------------------------------------------------------
@@ -39,22 +39,17 @@ end
 local function CreateListingRow(pane)
     return function(row)
         UI.MakeSelectable(row)
-        row.icon = row:CreateTexture(nil, "ARTWORK")
-        row.icon:SetSize(30, 30)
-        row.icon:SetPoint("LEFT", 6, 0)
+        row.icon = UI.RowIcon(row, 30, 6)
         row.status = UI.Label(row, "", "GameFontHighlightSmall")
         row.status:SetPoint("TOPRIGHT", -8, -7)
-        row.name = UI.Label(row, "", "GameFontHighlight")
+        row.name = UI.Line(row, "GameFontHighlight")
         row.name:SetPoint("TOPLEFT", 42, -6)
         row.name:SetPoint("TOPRIGHT", -112, -6)
-        row.name:SetWordWrap(false)
-        row.info = UI.Label(row, "", "GameFontDisableSmall")
+        row.info = UI.Line(row, "GameFontDisableSmall")
         row.info:SetPoint("TOPLEFT", 42, -23)
         row.info:SetPoint("TOPRIGHT", -8, -23)
-        row.info:SetWordWrap(false)
         row:SetScript("OnClick", function() pane:Select(row.item.id) end)
-        row:SetScript("OnEnter", function() UI.ShowItemTooltip(row, row.item.d.it) end)
-        row:SetScript("OnLeave", GameTooltip_Hide)
+        UI.ItemTooltip(row, function() return row.item.d.it end)
     end
 end
 
@@ -69,7 +64,7 @@ local function UpdateListingRow(pane)
         local price = Market.MoneyText(listing.d.pr)
         if price then table.insert(parts, price .. (item.q > 1 and " each" or "")) end
         local claim = Market.MyClaim(listing)
-        if claim then table.insert(parts, ("|cffffd100you claimed %d|r"):format(claim.d.q)) end
+        if claim then table.insert(parts, ns.Yellow(("you claimed %d"):format(claim.d.q))) end
         if listing.d.n ~= "" then table.insert(parts, listing.d.n) end
         row.info:SetText(table.concat(parts, "  -  "))
     end
@@ -83,25 +78,20 @@ local function CreateClaimRow(pane)
         row.release:SetPoint("RIGHT", -2, 0)
         row.done = UI.Button(row, "Done", 52, function() Market.Complete(pane.listing, row.item.name) end)
         row.done:SetPoint("RIGHT", row.release, "LEFT", -2, 0)
-        row.whisper = UI.Button(row, "Whisper", 68, function() ChatFrameUtil.SendTell(row.item.name) end)
+        row.whisper = UI.Button(row, "Whisper", 68, function() UI.Whisper(row.item.name) end)
         row.whisper:SetPoint("RIGHT", row.done, "LEFT", -2, 0)
-        row.text = UI.Label(row, "", "GameFontHighlightSmall")
+        row.text = UI.Line(row, "GameFontHighlightSmall")
         row.text:SetPoint("TOPLEFT", 6, -5)
         row.text:SetPoint("TOPRIGHT", -196, -5)
-        row.text:SetWordWrap(false)
-        row.note = UI.Label(row, "", "GameFontDisableSmall")
+        row.note = UI.Line(row, "GameFontDisableSmall")
         row.note:SetPoint("TOPLEFT", 6, -20)
         row.note:SetPoint("TOPRIGHT", -196, -20)
-        row.note:SetWordWrap(false)
-        row:SetScript("OnEnter", function()
+        UI.Tooltip(row, function()
             local note = row.item.claim.d.n
-            if note == "" then return end
-            GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+            if note == "" then return false end
             GameTooltip:SetText(row.item.name)
             GameTooltip:AddLine(note, 1, 1, 1, true)
-            GameTooltip:Show()
         end)
-        row:SetScript("OnLeave", GameTooltip_Hide)
     end
 end
 
@@ -110,9 +100,9 @@ local function UpdateClaimRow(pane)
         local wanted, mine = entry.claim.d.q, Market.IsMine(pane.listing)
         local text = ("%s x%d"):format(entry.name, entry.given)
         if entry.given == 0 then
-            text = ("%s |cff888888next in line, x%d|r"):format(entry.name, wanted)
+            text = entry.name .. ns.Grey((" next in line, x%d"):format(wanted))
         elseif entry.given < wanted then
-            text = ("%s |cff888888of %d|r"):format(text, wanted)
+            text = text .. ns.Grey((" of %d"):format(wanted))
         end
         row.text:SetText(text)
         row.note:SetText(entry.claim.d.n)
@@ -129,15 +119,13 @@ local function CreateDetail(parent, pane)
     iconHolder:SetSize(40, 40)
     iconHolder:SetPoint("TOPLEFT", 10, -10)
     iconHolder:EnableMouse(true)
-    iconHolder:SetScript("OnEnter", function() UI.ShowItemTooltip(iconHolder, pane.listing.d.it) end)
-    iconHolder:SetScript("OnLeave", GameTooltip_Hide)
+    UI.ItemTooltip(iconHolder, function() return pane.listing.d.it end)
     detail.icon = iconHolder:CreateTexture(nil, "ARTWORK")
     detail.icon:SetAllPoints()
 
-    detail.name = UI.Label(detail, "", "GameFontNormalLarge")
+    detail.name = UI.Line(detail, "GameFontNormalLarge")
     detail.name:SetPoint("TOPLEFT", 58, -12)
     detail.name:SetPoint("TOPRIGHT", -10, -12)
-    detail.name:SetWordWrap(false)
     detail.author = UI.Label(detail, "", "GameFontHighlightSmall")
     detail.author:SetPoint("TOPLEFT", 58, -34)
     detail.status = UI.Label(detail, "", "GameFontHighlight")
@@ -159,14 +147,12 @@ local function CreateDetail(parent, pane)
         UI.Confirm("Close this listing for everyone?", "Close listing", function() Market.Close(id) end)
     end)
     detail.close:SetPoint("LEFT", detail.edit, "RIGHT", 4, 0)
-    detail.whisper = UI.Button(detail, "Whisper", 90, function() ChatFrameUtil.SendTell(pane.listing.a) end)
+    detail.whisper = UI.Button(detail, "Whisper", 90, function() UI.Whisper(pane.listing.a) end)
     detail.whisper:SetPoint("TOPLEFT", 8, -146)
 
     detail.claimsLabel = UI.Label(detail, "")
     detail.claimsLabel:SetPoint("TOPLEFT", 10, -178)
-    local body = CreateFrame("Frame", nil, detail, "InsetFrameTemplate")
-    body:SetPoint("TOPLEFT", 6, -194)
-    body:SetPoint("BOTTOMRIGHT", -6, 66)
+    local body = UI.Inset(detail, 194, 66)
     detail.claims = UI.List(body, 36, CreateClaimRow(pane), UpdateClaimRow(pane))
     detail.claims:SetPoint("TOPLEFT", 4, -4)
     detail.claims:SetPoint("BOTTOMRIGHT", -4, 4)
@@ -369,10 +355,9 @@ function ns.CreateMarketPane(parent)
         pane:OpenItems(nil)
     end)
     pane.fromQuest:SetPoint("LEFT", pane.create, "RIGHT", 4, 0)
-    pane.noCreate = UI.Label(pane, "", "GameFontDisableSmall")
+    pane.noCreate = UI.Line(pane, "GameFontDisableSmall")
     pane.noCreate:SetPoint("BOTTOMLEFT", 10, 13)
     pane.noCreate:SetWidth(LIST_WIDTH - 20)
-    pane.noCreate:SetWordWrap(false)
 
     local right = CreateFrame("Frame", nil, pane)
     right:SetPoint("TOPLEFT", LIST_WIDTH + 8, 0)

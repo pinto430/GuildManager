@@ -312,7 +312,7 @@ function Sync.StatusText()
     if Comm.QueueLength() > 0 then return "Syncing..." end
     local count, minutes = Sync.PeerCount(), Sync.MinutesSinceMatch()
     if count == 0 then return "No other guild members with this addon seen yet." end
-    local text = ("%d guild member%s with this addon seen this session."):format(count, count == 1 and "" or "s")
+    local text = ns.Count(count, "guild member") .. " with this addon seen this session."
     if minutes then
         text = ("%s Last confirmed in sync %d min ago."):format(text, minutes)
     end

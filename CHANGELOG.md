@@ -13,6 +13,8 @@ with `## Version` in [GuildManager.toc](GuildManager/GuildManager.toc).
 - Mats, next to a recipe: lists its ingredients and what you have, for as many crafts as you type in.
   Request them one by one, or all at once. The + still requests the finished item.
 - After requesting one item of a quest or recipe, you return to its list for the next one.
+- Whispering a raid leader, or someone in the Market, now reaches the character they are on.
+- Less work each time the window refreshes, most of all in guilds with many raids and listings.
 
 ## 0.5.0
 

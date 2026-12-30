@@ -64,7 +64,7 @@ Store.DefineKind("H", false, function(data)
             seen[name] = true
             return {
                 n = name, k = ns.CleanInteger(member.k, 1, MAX_BOSSES) or 1,
-                c = type(member.c) == "string" and member.c:match("^%u+$") and member.c:sub(1, 20) or nil,
+                c = ns.CleanClass(member.c),
             }
         end),
         l = CleanList(data.l, MAX_LOOT, function(entry)
@@ -158,17 +158,16 @@ end
 
 -- The newest link to the combat log of a raid and who added it, or nil.
 function History.Link(record)
-    local newest
-    for _, other in ipairs(AllRecords()) do
-        if other.d.u and (not newest or other.r > newest.r) and IsSameRun(other.d, record.d) then newest = other end
-    end
+    local newest = ns.Newest(AllRecords(), function(other)
+        return other.d.u ~= nil and IsSameRun(other.d, record.d)
+    end)
     if newest then return newest.d.u, newest.a end
 end
 
 function History.Summary(record)
-    local bosses, drops = #record.d.b, #record.d.l
-    return ("%d boss%s, %d player%s, %d drop%s"):format(bosses, bosses == 1 and "" or "es",
-        #record.d.m, #record.d.m == 1 and "" or "s", drops, drops == 1 and "" or "s")
+    return table.concat({
+        ns.Count(#record.d.b, "boss", "bosses"), ns.Count(#record.d.m, "player"), ns.Count(#record.d.l, "drop"),
+    }, ", ")
 end
 
 -- Editing ------------------------------------------------------------------------------
@@ -179,8 +178,8 @@ end
 
 -- Once the shared copy has expired, a record can no longer be changed for everyone.
 function History.CanEdit(record)
-    local shared = Store.Get(record.id)
-    return History.IsMine(record) and shared ~= nil and not shared.x and shared.e > ns.Now()
+    local shared = Store.GetLive(record.id)
+    return History.IsMine(record) and shared ~= nil and shared.e > ns.Now()
 end
 
 -- Anyone whose rank can record raids can add a link, also to a raid someone else recorded.
@@ -198,16 +197,14 @@ function History.SetLink(record, link)
             if not link and #own.d.b == 0 then
                 Store.Delete(own.id)
             elseif not link and own.d.u then
-                local data = {}
-                for key, value in pairs(own.d) do data[key] = value end
+                local data = ns.Copy(own.d)
                 data.u = nil
                 Store.Put("H", own.id, nil, data, own.e)
             end
         end
     end
     if not link then return true end
-    local source, data = target or record, {}
-    for key, value in pairs(source.d) do data[key] = value end
+    local data = ns.Copy((target or record).d)
     data.u = link
     if not target then data.b, data.l = {}, {} end
     return Store.Put("H", target and target.id or Store.NewId(), nil, data,
@@ -236,10 +233,8 @@ end
 local function SaveLoot(id, change)
     local record = Store.Get(id)
     if not record or not History.CanEdit(record) then return nil end
-    local data = {}
-    for key, value in pairs(record.d) do data[key] = value end
-    data.l = {}
-    for _, item in ipairs(record.d.l) do table.insert(data.l, item) end
+    local data = ns.Copy(record.d)
+    data.l = ns.CopyList(record.d.l)
     change(data.l)
     return Store.Put("H", id, nil, data, record.e)
 end
@@ -277,12 +272,7 @@ local function CurrentRun()
     return ns.db.runs[UnitGUID("player")]
 end
 
-local function AnySecret(...)
-    for index = 1, select("#", ...) do
-        if issecretvalue((select(index, ...))) then return true end
-    end
-    return false
-end
+local AnySecret = ns.AnySecret
 
 -- The map number and name of the raid we are in, or nil.
 local function RaidMap()
@@ -307,10 +297,7 @@ end
 -- Adds what we recorded since last time to the loot already shared, so corrections made
 -- by hand aren't undone.
 local function MergeLoot(run, shared)
-    local list = {}
-    for _, item in ipairs(shared) do
-        table.insert(list, { i = item.i, n = item.n, q = item.q, w = item.w, b = item.b })
-    end
+    local list = ns.CopyList(shared)
     for _, item in ipairs(run.loot) do
         if not item.sent then
             if IsNotable(item) and #list < MAX_LOOT then

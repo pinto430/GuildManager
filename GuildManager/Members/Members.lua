@@ -39,7 +39,7 @@ Store.DefineKind("M", false, function(data)
     clean.m = main ~= "" and main or nil
     clean.g = data.g == true or nil
     clean.k = ns.Lockouts.Clean(data.k)
-    clean.c = type(data.c) == "string" and data.c:match("^%u+$") and data.c:sub(1, 20) or nil
+    clean.c = ns.CleanClass(data.c)
     local primary, off = Profiles.Spec(data.s), Profiles.Spec(data.o)
     clean.s = primary and primary.class == clean.c and primary.key or nil
     clean.o = off and off.class == clean.c and off ~= primary and off.key or nil
@@ -52,6 +52,11 @@ Store.DefineKind("M", false, function(data)
     end
     return clean
 end)
+
+-- What someone shared about their character, or nil.
+function Members.Get(name)
+    return Store.GetLive(name .. "/member")
+end
 
 -- Mains and alts -------------------------------------------------------------------------
 --
@@ -200,8 +205,8 @@ end
 -- For someone's sign-up: their spec for that role, and the dual spec they could switch to
 -- if it has another role. Either is nil if they haven't shared one.
 function Members.SpecsFor(name, role)
-    local record = Store.Get(name .. "/member")
-    if not record or record.x then return nil, nil end
+    local record = Members.Get(name)
+    if not record then return nil, nil end
     local match, other
     for _, key in ipairs({ record.d.s or "", record.d.o or "" }) do
         local spec = Profiles.Spec(key)
@@ -216,8 +221,8 @@ end
 
 -- Whether someone turned on recording combat logs in raids.
 function Members.RecordsLog(name)
-    local record = Store.Get(name .. "/member")
-    return record ~= nil and not record.x and record.d.g == true
+    local record = Members.Get(name)
+    return record ~= nil and record.d.g == true
 end
 
 -- How many recently recorded guild raids someone was in, out of how many, and over how many days.
@@ -266,7 +271,7 @@ function Members.Mine()
     if main ~= ns.me then data.m = main end
     data.g = ns.db.recordCombatLog or nil
     -- The game takes a moment to tell. Until then, keep what we shared before.
-    local old = ns.me and Store.Get(ns.me .. "/member")
+    local old = ns.me and Members.Get(ns.me)
     data.k = ns.Lockouts.Mine() or old and old.d.k
     for _, attunement in ipairs(Members.ATTUNEMENTS) do
         if HasItem(attunement.i) then table.insert(data.a, attunement.key) end
@@ -284,29 +289,14 @@ local function Compare(old, new)
     if old.l ~= new.l or old.i ~= new.i or #old.a ~= #new.a then return "later" end
 end
 
-local sharePending = false
+local RULES = {
+    name = "member", lifetime = LIFETIME, renewBelow = RENEW_BELOW, interval = QUIET_INTERVAL, compare = Compare,
+    again = function() Members.Share() end,
+}
 
 function Members.Share()
     if not ns.me or not Store.IsOpen() then return end
-    local data = Members.Mine()
-    local id = ns.me .. "/member"
-    local old, now = Store.Get(id), ns.Now()
-    if old and not old.x and old.e > now + RENEW_BELOW then
-        local change = Compare(old.d, data)
-        if not change then return end
-        local wait = old.r + QUIET_INTERVAL - now
-        if change == "later" and wait > 0 then
-            if not sharePending then
-                sharePending = true
-                C_Timer.After(wait, function()
-                    sharePending = false
-                    Members.Share()
-                end)
-            end
-            return
-        end
-    end
-    Store.Put("M", id, nil, data, now + LIFETIME)
+    Store.PutOwn("M", Members.Mine(), RULES)
 end
 
 -- which: "s" for the primary spec or "o" for the secondary. An empty key clears it.

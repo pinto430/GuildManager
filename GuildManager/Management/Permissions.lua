@@ -73,21 +73,17 @@ local function IsAlwaysAllowed(rank)
 end
 
 local function CurrentSettings()
-    local newest
-    for _, record in ipairs(Store.List("G")) do
+    return ns.Newest(Store.List("G"), function(record)
         local rank = RankOf(record.a)
         -- Former guild masters may have left settings behind.
-        if rank == GUILD_MASTER or (not rank and not isComplete) then
-            if not newest or record.r > newest.r then newest = record end
-        end
-    end
-    return newest
+        return rank == GUILD_MASTER or not rank and not isComplete
+    end)
 end
 
--- [key][rank] = true, as chosen by the guild master, or the defaults. Ranks that are
--- always allowed aren't necessarily listed.
-local function AllowedRanks()
-    local settings, allowed = CurrentSettings(), {}
+-- [key][rank] = true, as chosen by the guild master, or the defaults if settings is nil.
+-- Ranks that are always allowed aren't necessarily listed.
+local function ReadSettings(settings)
+    local allowed = {}
     for _, permission in ipairs(Permissions.LIST) do
         local set, list = {}, settings and settings.d[permission.short]
         if list then
@@ -98,6 +94,17 @@ local function AllowedRanks()
         allowed[permission.key] = set
     end
     return allowed
+end
+
+-- Every raid and listing shown asks for this, so keep it until the settings are another record.
+local allowedRanks, allowedFrom
+
+local function AllowedRanks()
+    local settings = CurrentSettings()
+    if not allowedRanks or allowedFrom ~= settings then
+        allowedRanks, allowedFrom = ReadSettings(settings), settings
+    end
+    return allowedRanks
 end
 
 -- key is one of those in Permissions.LIST.
@@ -156,7 +163,7 @@ end
 
 function Permissions.SetRank(rank, key, isAllowed)
     if not Permissions.CanEdit() then return end
-    local allowed = AllowedRanks()
+    local allowed = ReadSettings(CurrentSettings())
     allowed[key][rank] = isAllowed or nil
     Save(allowed)
 end
@@ -197,7 +204,7 @@ function Permissions.UpdateRoster()
     local total, found, present, known = GetNumGuildMembers() or 0, {}, {}, 0
     for index = 1, total do
         local name, _, rankIndex, _, _, _, _, _, isOnline = GetGuildRosterInfo(index)
-        if issecretvalue(name) or issecretvalue(rankIndex) or issecretvalue(isOnline) then return end
+        if ns.AnySecret(name, rankIndex, isOnline) then return end
         if name and rankIndex then
             found[ns.NormalizeName(name)] = rankIndex + 1
             if isOnline then present[ns.NormalizeName(name)] = true end
@@ -210,8 +217,8 @@ function Permissions.UpdateRoster()
     isComplete = known == total and found[ns.me] ~= nil
 
     -- Keep the guild master's settings from expiring.
-    local settings = Permissions.CanEdit() and Store.Get(ns.me .. "/settings")
-    if settings and not settings.x and settings.e < ns.Now() + RENEW_BELOW then
+    local settings = Permissions.CanEdit() and Store.GetLive(ns.me .. "/settings")
+    if settings and settings.e < ns.Now() + RENEW_BELOW then
         Save(AllowedRanks())
     end
     ns.Fire("changed")

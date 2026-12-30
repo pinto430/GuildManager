@@ -30,25 +30,13 @@ Store.DefineKind("F", false, function(data)
     return clean
 end, LIFETIME + ns.DAY)
 
-local function Copy(items)
-    local list = {}
-    for _, item in ipairs(items) do
-        table.insert(list, { i = item.i, n = item.n, q = item.q, f = item.f })
-    end
-    return list
-end
+local Copy = ns.CopyList
 
 -- The record that counts for a raid, or nil if nobody changed its defaults.
 function RaidProfiles.Current(raidKey)
-    local newest
-    for _, record in ipairs(Store.List("F")) do
-        if record.d.k == raidKey and Permissions.Can(record.a, "profile") then
-            if not newest or record.r > newest.r or record.r == newest.r and record.id < newest.id then
-                newest = record
-            end
-        end
-    end
-    return newest
+    return ns.Newest(Store.List("F"), function(record)
+        return record.d.k == raidKey and Permissions.Can(record.a, "profile")
+    end)
 end
 
 function RaidProfiles.DefaultRequired(raidKey)
