@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Tests of the combat log viewer</title>
+<pre id="out">did not finish</pre>
+<script src="parser.js"></script>
+<script src="sample.js"></script>
+<script>
+"use strict";
+const out = [];
+const show = () => { document.getElementById("out").textContent = out.join("\n"); };
+function equal(actual, expected, name) {
+    const [a, b] = [JSON.stringify(actual), JSON.stringify(expected)];
+    out.push(a === b ? "ok    " + name : `FAIL  ${name}: expected ${b}, got ${a}`);
+    show();
+}
+(async () => {
+    try {
+        equal(splitFields('A,"b, c",(1,2),[(3,4),5],nil'), ["A", "b, c", "(1,2)", "[(3,4),5]", "nil"], "fields");
+        equal(new Date(parseLine('4/9 05:05:01.824  X,1', 2026).time).getFullYear(), 2026, "line without a year");
+        equal(parseLine("not a log"), null, "other text");
+        const reader = await readLog(new Blob([SAMPLE + "garbage"]), new LogReader(2026), () => {});
+        equal([reader.lines, reader.unreadCount], [15, 1], "lines");
+        equal(reader.fights.map((fight) => [fight.name, fight.zone, fight.isKill]), [["Outside boss fights", "Scholomance", null],
+            ["Kirtonos, the Herald", "Scholomance", true]], "fights");
+        const boss = reader.fights[1];
+        const amounts = (metric) => LogReader.table(reader, boss, metric).map((row) => [row.name, row.amount]);
+        equal(amounts("damage"), [["Anna Stone", 7000], ["Bert Hill", 5000]], "damage, with the pet and without repeats");
+        equal(LogReader.table(reader, boss, "damage")[0].rate, 350, "per second");
+        equal(LogReader.table(reader, boss, "damage")[0].spells, [["Fireball", 7000]], "spells");
+        equal(amounts("healing"), [["Bert Hill", 500]], "healing without overhealing");
+        equal(amounts("taken"), [["Anna Stone", 700]], "damage taken");
+        equal([amounts("deaths"), amounts("interrupts"), amounts("dispels")], [[["Anna Stone", 1]], [["Bert Hill", 1]], []], "counts");
+        const report = reader.formatReport();
+        equal([report.includes("Anna"), report.includes("Player-1-0A"), report.includes("SPELL_HEAL: 1")], [false, false, true],
+            "the format check hides players");
+        // Pieces that split lines and letters
+        const text = SAMPLE.replaceAll("Anna Stone", "Ännä Störm").repeat(9000);
+        const big = await readLog(new Blob([text]), new LogReader(2026), () => {});
+        equal([big.lines, big.unreadCount, big.names.get("Player-1-0A")], [14 * 9000, 0, "Ännä Störm"], "a large file");
+    } catch (error) {
+        out.push("FAIL  " + error.stack);
+    }
+    out.push(out.some((line) => line.startsWith("FAIL")) ? "FAILED" : "All passed");
+    document.title = out.filter((line) => !line.startsWith("ok")).join(" / ");
+    show();
+})();
+</script>

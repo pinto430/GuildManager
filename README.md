@@ -128,6 +128,7 @@ tests/          simulated guild with several clients
 docs/sync.md    how syncing works, and why
 docs/raids.md   where the raid defaults come from, and how to update them
 scripts/        link.ps1 links the addon into the game folder
+tools/          log-viewer: a web page that reads combat logs; not part of the addon
 ```
 
 Each folder holds both the data code and the windows (`...Pane.lua`) of its section.
@@ -141,6 +142,10 @@ lua5.1 tests/run.lua
 ```
 
 GitHub runs both on every push to `main` and every pull request.
+
+**Log viewer:** open `tools/log-viewer/index.html` in a browser and choose a `WoWCombatLog` file. It is read on your
+computer only. This is a skeleton: the format is assumed from documentation (`LAYOUT` in `parser.js`) and still has to be
+checked against a real log. Opening `test.html` runs its tests.
 
 **To release:** update the version in the `.toc` and [CHANGELOG.md](CHANGELOG.md), commit,
 then push a matching tag such as `v0.1.0`. GitHub builds the zip and creates the release.

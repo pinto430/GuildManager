@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Nothing on this page may contact a server, so a log can't leave the computer. -->
+<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; img-src 'none'; object-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Combat log viewer</title>
+<style>
+:root { color-scheme: dark; --line: #3a3630; --gold: #ffd100; }
+body { margin: 0 auto; max-width: 1100px; padding: 20px; background: #171513; color: #e8e4dc; font: 15px/1.45 "Segoe UI", sans-serif; }
+h1 { margin: 0 0 4px; font-size: 24px; color: var(--gold); }
+h2 { margin: 0; font-size: 18px; }
+p { margin: 6px 0; }
+.quiet, small { color: #a9a397; }
+.open { margin: 16px 0; padding: 16px; border: 1px dashed #6b6455; border-radius: 6px; }
+button, select { padding: 5px 10px; border: 1px solid #5a5345; border-radius: 4px; background: #2a2622; color: inherit; font: inherit; }
+button { cursor: pointer; }
+#results { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 20px; }
+#results[hidden] { display: none; }
+.fight { display: grid; grid-template-columns: 1fr auto; width: 100%; margin-bottom: 6px; text-align: left; }
+.fight small { grid-column: 1 / -1; }
+.fight.selected { border-color: var(--gold); }
+.kill { color: #6fdc6f; }
+.wipe { color: #ff7b7b; }
+.bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: right; vertical-align: top; }
+th:first-child, td:first-child { text-align: left; }
+th { color: #a9a397; font-weight: 600; }
+summary { cursor: pointer; }
+.spell { padding-left: 16px; color: #c9c3b7; }
+.share { width: 30%; background: linear-gradient(to right, #6b5410 var(--share), transparent var(--share)); }
+pre { overflow: auto; max-height: 400px; padding: 10px; border: 1px solid var(--line); background: #100f0d; font-size: 12px; }
+.check { grid-column: 1 / -1; }
+@media (max-width: 760px) { #results { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<h1>Combat log viewer</h1>
+<p class="quiet">An early version, not yet checked against a real log from Forever. The file is read on this computer and isn't sent anywhere.</p>
+<div class="open">
+    <label>Choose a log, or drop it on this page: <input type="file" id="file" accept=".txt"></label>
+    <button id="example">Show an example</button>
+    <p class="quiet">Logs are in World of Warcraft\_forever_\Logs and start with WoWCombatLog.</p>
+    <p id="status" role="status"></p>
+</div>
+<div id="results" hidden>
+    <div id="fights"></div>
+    <div>
+        <div class="bar"><h2 id="title"></h2><label>Show <select id="metric"></select></label></div>
+        <table><thead id="head"></thead><tbody id="rows"></tbody></table>
+        <p id="nothing" class="quiet">Nobody has any in this fight.</p>
+        <p class="quiet">Click a name for their spells. Absorbs aren't counted yet.</p>
+    </div>
+    <details class="check"><summary>Format check</summary>
+        <p class="quiet">What this file's lines look like, with one example of each kind. Player names are replaced. Names of pets may remain.</p>
+        <pre id="format"></pre>
+    </details>
+</div>
+<script src="parser.js"></script>
+<script src="sample.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
