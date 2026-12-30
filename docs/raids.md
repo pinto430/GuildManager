@@ -1,6 +1,6 @@
 # Raid defaults
 
-The defaults are in [Profiles.lua](../GuildManager/Profiles.lua). Checked December 28, 2026.
+The defaults are in [Profiles.lua](../GuildManager/Raids/Profiles.lua). Checked December 28, 2026.
 
 ## Raids
 

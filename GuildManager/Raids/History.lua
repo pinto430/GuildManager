@@ -214,21 +214,10 @@ function History.SetLink(record, link)
         target and target.e or record.d.f + SHARED_FOR) ~= nil
 end
 
--- Quotes a value for a spreadsheet. Names come from other players, so nothing may start a formula.
-local function Cell(value)
-    local text = tostring(value or "")
-    if text:find("^[=+%-@]") then text = "'" .. text end
-    return text:find('[,"]') and '"' .. text:gsub('"', '""') .. '"' or text
-end
-
 -- A raid as comma-separated text for a spreadsheet.
 function History.Export(record)
     local data, lines = record.d, {}
-    local function Add(...)
-        local cells = {}
-        for index = 1, select("#", ...) do cells[index] = Cell((select(index, ...))) end
-        table.insert(lines, table.concat(cells, ","))
-    end
+    local function Add(...) table.insert(lines, ns.CsvLine(...)) end
     local function Time(timestamp) return date("%Y-%m-%d %H:%M", timestamp) end
     Add("Raid", "First kill", "Last kill", "Recorded by", "Combat log")
     Add(data.t, Time(data.s), Time(data.f), record.a, (History.Link(record)))
@@ -295,11 +284,13 @@ local function AnySecret(...)
     return false
 end
 
+-- The map number and name of the raid we are in, or nil.
 local function RaidMap()
     local title, instanceType, _, _, _, _, _, map = GetInstanceInfo()
     if AnySecret(title, instanceType, map) or instanceType ~= "raid" then return nil end
     return map, title
 end
+History.RaidHere = RaidMap
 
 local function SortedMembers(run)
     local list = {}

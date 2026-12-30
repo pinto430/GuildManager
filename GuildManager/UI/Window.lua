@@ -145,12 +145,21 @@ function ns.OpenSetup(step)
     Refresh()
 end
 
--- Opens the Market tab with a new request for this item filled in.
-function ns.OpenRequestForm(preset)
+local function OpenMarket(prepare)
     local frame = GetWindow()
     setupOpen = false
     PanelTemplates_SetTab(frame, MARKET)
-    frame.panes[MARKET]:Edit("w", nil, preset)
+    prepare(frame.panes[MARKET])
     frame:Show()
     Refresh()
+end
+
+-- Opens the Market tab with a new request for this item filled in.
+function ns.OpenRequestForm(preset)
+    OpenMarket(function(pane) pane:Edit("w", nil, preset) end)
+end
+
+-- Opens the Market tab with the ingredients of a recipe { id, name }.
+function ns.OpenIngredients(recipe)
+    OpenMarket(function(pane) pane:OpenItems(recipe) end)
 end

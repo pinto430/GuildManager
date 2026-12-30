@@ -1,27 +1,35 @@
--- Part of the Market tab: items our quests still need, with buttons to request them.
+-- Part of the Market tab: items our quests or a recipe still need, with buttons to request them.
 local _, ns = ...
 
 local UI, Quests = ns.UI, ns.Quests
 
--- What "Request all" would post: not those already requested or that can't be traded.
-local function Requestable(quest)
+-- Why an item can't be requested, or nil if it can.
+local function Blocker(item)
+    if item.q == 0 then return "Have it" end
+    if item.request then return "Requested " .. item.request.d.it.q end
+    if item.isLoading then return "Loading" end
+    return item.i and UI.IsBound(item.i) and "BoP" or nil
+end
+
+-- What "Request all" would post.
+local function Requestable(project)
     local items = {}
-    for _, item in ipairs(quest.items) do
-        if not item.isRequested and not (item.i and UI.IsBound(item.i)) then table.insert(items, item) end
+    for _, item in ipairs(project.items) do
+        if not Blocker(item) then table.insert(items, item) end
     end
     return items
 end
 
-local function RequestAll(quest)
-    local items, names = Requestable(quest), {}
+local function RequestAll(project)
+    local items, names = Requestable(project), {}
     for _, item in ipairs(items) do table.insert(names, ("%s x%d"):format(item.n, item.q)) end
     UI.Confirm(("Post these requests without a price?\n\n%s"):format(table.concat(names, "\n")), "Post", function()
-        local posted = Quests.Request(quest, items)
-        ns.Print(("Posted %d request%s for %s."):format(posted, posted == 1 and "" or "s", quest.title))
+        local posted = Quests.Request(project, items)
+        ns.Print(("Posted %d request%s for %s."):format(posted, posted == 1 and "" or "s", project.title))
     end)
 end
 
--- A row is either a quest or one of its items.
+-- A row is either a quest or recipe, or one of its items.
 local function CreateRow(onRequest)
     return function(row)
         row.band = row:CreateTexture(nil, "BACKGROUND")
@@ -30,9 +38,9 @@ local function CreateRow(onRequest)
         row.icon = row:CreateTexture(nil, "ARTWORK")
         row.icon:SetSize(24, 24)
         row.icon:SetPoint("LEFT", 8, 0)
-        row.all = UI.Button(row, "Request all", 90, function() RequestAll(row.item.quest) end)
+        row.all = UI.Button(row, "Request all", 90, function() RequestAll(row.item.project) end)
         row.all:SetPoint("RIGHT", -4, 0)
-        row.request = UI.Button(row, "Request", 74, function() onRequest(row.item.quest, row.item.item) end)
+        row.request = UI.Button(row, "Request", 74, function() onRequest(row.item.project, row.item.item) end)
         row.request:SetPoint("RIGHT", -4, 0)
         row.state = UI.Label(row, "", "GameFontDisableSmall")
         row.state:SetPoint("RIGHT", -8, 0)
@@ -57,8 +65,8 @@ local function UpdateRow(row, entry)
     local item = entry.item
     row.band:SetShown(not item)
     row.icon:SetShown(item ~= nil)
-    row.title:SetText(not item and entry.quest.title or "")
-    row.all:SetShown(not item and Requestable(entry.quest)[2] ~= nil)
+    row.title:SetText(not item and entry.project.title or "")
+    row.all:SetShown(not item and Requestable(entry.project)[2] ~= nil)
     if not item then
         row.name:SetText("")
         row.info:SetText("")
@@ -67,21 +75,20 @@ local function UpdateRow(row, entry)
         return
     end
     row.icon:SetTexture(UI.ItemIcon(item))
-    row.name:SetText(("%s x%d"):format(UI.ItemName(item), item.q))
+    row.name:SetText(item.q > 0 and ("%s x%d"):format(UI.ItemName(item), item.q) or UI.ItemName(item))
     row.info:SetText(("You have %d of %d.%s"):format(item.have, item.needed,
         item.crafters[1] and "  Made by: " .. table.concat(item.crafters, ", ") or ""))
-    local isBound = item.i ~= nil and UI.IsBound(item.i)
-    row.state:SetText(item.isRequested and "Requested" or isBound and "BoP" or "")
-    row.request:SetShown(not item.isRequested and not isBound)
+    local blocker = Blocker(item)
+    row.state:SetText(blocker or "")
+    row.request:SetShown(not blocker)
 end
 
--- onRequest(quest, item) opens the request form. onBack() closes this view.
+-- onRequest(project, item) opens the request form. onBack() closes this view.
 function ns.CreateQuestView(parent, onRequest, onBack)
     local view = CreateFrame("Frame", nil, parent)
-    local heading = UI.Label(view, "Items for your quests", "GameFontNormalLarge")
+    local heading = UI.Label(view, "", "GameFontNormalLarge")
     heading:SetPoint("TOPLEFT", 10, -10)
-    local info = UI.Label(view, "What quests in your log still need. Request opens the form so you can add a price.",
-        "GameFontHighlightSmall")
+    local info = UI.Label(view, "", "GameFontHighlightSmall")
     info:SetPoint("TOPLEFT", 10, -34)
     info:SetPoint("TOPRIGHT", -10, -34)
     view.list = UI.List(view, 38, CreateRow(onRequest), UpdateRow)
@@ -89,17 +96,38 @@ function ns.CreateQuestView(parent, onRequest, onBack)
     view.list:SetPoint("BOTTOMRIGHT", -6, 40)
     local back = UI.Button(view, "Back", 80, onBack)
     back:SetPoint("BOTTOMRIGHT", -10, 10)
+    view.times = UI.NumberBox(view, 40, 3)
+    view.times:SetPoint("BOTTOMLEFT", 104, 11)
+    view.times:HookScript("OnTextChanged", function()
+        if view:IsVisible() then view:Refresh() end
+    end)
+    local timesLabel = UI.Label(view.times, "Times to craft")
+    timesLabel:SetPoint("RIGHT", view.times, "LEFT", -10, 0)
+
+    -- recipe is { id, name }, or nil for the items of our quests.
+    function view:Open(recipe)
+        self.recipe = recipe
+        self.times:SetText("1")
+        self.times:SetShown(recipe ~= nil)
+        heading:SetText(recipe and "Ingredients for a recipe" or "Items for your quests")
+        info:SetText((recipe and "What you still need to make this." or "What quests in your log still need.")
+            .. " Request opens the form so you can add a price.")
+        self:Show()
+    end
 
     function view:Refresh()
         local rows = {}
-        for _, quest in ipairs(Quests.List()) do
-            table.insert(rows, { quest = quest })
-            for _, item in ipairs(quest.items) do table.insert(rows, { quest = quest, item = item }) end
+        local projects = self.recipe and { Quests.ForRecipe(self.recipe, math.max(1, self.times:GetNumber())) }
+            or Quests.List()
+        for _, project in ipairs(projects) do
+            table.insert(rows, { project = project })
+            for _, item in ipairs(project.items) do table.insert(rows, { project = project, item = item }) end
         end
         self.list:SetItems(rows, "None of your quests need items right now.")
     end
-    -- Quest texts can arrive late, and change as items are found.
+    -- Quest texts can arrive late, and counts change as items are found.
     view:RegisterEvent("QUEST_LOG_UPDATE")
+    view:RegisterEvent("BAG_UPDATE_DELAYED")
     view:SetScript("OnEvent", function()
         if not view:IsVisible() or view.isWaiting then return end
         view.isWaiting = true

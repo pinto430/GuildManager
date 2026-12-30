@@ -582,6 +582,26 @@ local function Kill(world, clients, id)
     world.Run(60)
 end
 
+-- A boss fight with numbers in the game's meter. sources: { [type] = { { member, amount, spells } } }.
+local function Fight(world, client, id, seconds, success, sources)
+    client.inCombat = true
+    client.Fire("ENCOUNTER_START", id, "Boss " .. id, 1, 10)
+    local lists = {}
+    for kind, list in pairs(sources) do
+        lists[kind] = {}
+        for _, entry in ipairs(list) do
+            table.insert(lists[kind], { sourceGUID = entry[1] and "Player-" .. entry[1], name = "?", totalAmount = entry[2],
+                classFilename = entry[1] and "WARRIOR" or "", spells = entry[3] })
+        end
+    end
+    table.insert(client.meter, { sessionID = #client.meter + 1, name = "Boss " .. id, durationSeconds = seconds,
+        lists = lists })
+    client.Fire("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, #client.meter)
+    client.Fire("DAMAGE_METER_COMBAT_SESSION_UPDATED", 0, 0)
+    world.Run(seconds)
+    client.Fire("ENCOUNTER_END", id, "Boss " .. id, 1, 10, success)
+end
+
 local function Drop(client, encounter, key, item, winner)
     client.drops[key] = { lootListKey = key, itemHyperlink = Link(item), winner = winner and {
         playerName = winner, playerGUID = "", isSelf = false,
@@ -721,6 +741,106 @@ Test("history outlives the shared copy and its author's rank", function()
     other.ns.Store.Digest() -- drops expired records
     Equal(#other.ns.Store.List("H"), 0, "shared copy")
     Equal(#other.ns.History.List(), 1, "own copy")
+end)
+
+Test("the player can start and stop the combat log", function()
+    local world = wow.NewWorld()
+    local a = world.Join("Anna Stone")
+    world.Run(20)
+    local CombatLog = a.ns.CombatLog
+    CombatLog.SetRecording(true)
+    Equal(a.logging, true, "started outside")
+    EnterRaid(world, { a }, a)
+    LeaveRaid(a)
+    world.Run(400)
+    Equal(a.logging, true, "runs until stopped")
+    a.logCalls = 0
+    Equal(CombatLog.SetRecording(false), false, "refused by the game")
+    Equal(CombatLog.IsRecording(), true, "still on")
+    a.logCalls = nil
+    CombatLog.SetRecording(false)
+    Equal(a.logging, false, "stopped")
+
+    a.ns.SetSetting("recordCombatLog", true)
+    EnterRaid(world, { a }, a)
+    Equal(a.logging, true, "automatic")
+    Equal(CombatLog.StopsItself(), true, "stops itself")
+    CombatLog.SetRecording(false)
+    LeaveRaid(a)
+    world.Run(30)
+    EnterRaid(world, { a }, a)
+    Equal(a.logging, false, "stays off after running back")
+    CombatLog.SetRecording(true)
+    LeaveRaid(a)
+    world.Run(400)
+    Equal(a.logging, false, "started again, and stopped after the raid")
+    world.now = world.now + 7 * 3600
+    EnterRaid(world, { a }, a)
+    Equal(a.logging, true, "automatic again the next time")
+end)
+
+Test("stats of boss fights are copied from the game's meter after combat", function()
+    local world = wow.NewWorld()
+    local a, b = world.Join("Anna Stone"), world.Join("Bert Hill")
+    world.Run(20)
+    local Fights = a.ns.Fights
+    Fight(world, a, 1, 30, 1, { [0] = { { "Anna Stone", 9000 } } })
+    a.inCombat = false
+    world.Run(60)
+    Equal(#Fights.List(), 0, "not in a raid")
+
+    EnterRaid(world, { a, b }, a)
+    Fight(world, a, 7, 100, 0, {
+        [0] = { { "Anna Stone", 50000, { { spellID = 5, totalAmount = 20000 }, { spellID = 6, totalAmount = 30000 } } },
+            { "Bert Hill", 30000 }, { nil, 99999 } },
+        [9] = { { "Bert Hill", 0 }, { "Bert Hill", 0 } },
+    })
+    world.Run(60)
+    Equal(#Fights.List(), 0, "still in combat")
+    a.inCombat, a.secret = false, true
+    world.Run(60)
+    Equal(#Fights.List(), 0, "numbers still hidden")
+    a.secret = false
+    world.Run(10)
+    local wipe = Fights.List()[1]
+    Equal(wipe.n .. "," .. wipe.l .. "," .. tostring(wipe.k), "Boss 7,100,nil", "wipe")
+    Equal(#wipe.p, 2, "players, not creatures")
+    Equal(Fights.Total(wipe, "x"), 2, "each death counts")
+    local rows = Fights.Table(wipe, "d")
+    Equal(rows[1].player.n .. " " .. rows[1].rate .. " " .. rows[1].share, "Anna Stone 500 0.625", "first")
+    Equal(rows[1].ofBest, nil, "no kill to compare with")
+    Equal(Fights.Spells(rows[1].player, "d")[1].id, 6, "top spell")
+
+    Fight(world, a, 7, 50, 1, { [0] = { { "Anna Stone", 40000 }, { "Bert Hill", 50000 } } })
+    a.inCombat = false
+    world.Run(10)
+    Equal(#Fights.List(), 2, "both kept")
+    Equal(Fights.Table(wipe, "d")[1].ofBest, 0.5, "against the best of the class on a kill")
+    Equal(Fights.Table(Fights.List()[1], "d")[2].ofBest, 0.8, "second on the kill")
+    Equal(Fights.Best(wipe, "d", nil, "Anna Stone"), 800, "her own best")
+    assert(Fights.Export(wipe):find("Anna Stone,WARRIOR,50000,500.0", 1, true), "export")
+
+    -- Several fights without leaving combat, one the meter doesn't know.
+    Fight(world, a, 8, 20, 0, { [0] = { { "Anna Stone", 1000 } } })
+    Fight(world, a, 8, 40, 0, { [0] = { { "Anna Stone", 2000 } } })
+    a.Fire("ENCOUNTER_END", 9, "Boss 9", 1, 10, 1)
+    a.inCombat = false
+    a.Fire("PLAYER_REGEN_ENABLED")
+    world.Run(60)
+    local list = Fights.List()
+    Equal(list[3].p[1].d .. " " .. list[2].p[1].d, "1000 2000", "each its own numbers")
+    Equal(list[1].n .. #list[1].p, "Boss 90", "kept without stats")
+
+    a.ns.SetSetting("recordFights", false)
+    Fight(world, a, 7, 20, 1, {})
+    a.inCombat = false
+    world.Run(60)
+    Equal(#Fights.List(), 5, "turned off")
+    a.ns.SetSetting("recordFights", true)
+    for _ = 1, 150 do a.Fire("ENCOUNTER_END", 9, "Boss 9", 1, 10, 0) end
+    world.Run(60)
+    Equal(#Fights.List(), 150, "limit")
+    Equal(Fights.List()[149].n .. Fights.List()[150].n, "Boss 9Boss 7", "kills are kept longest")
 end)
 
 Test("the combat log is recorded in raids and then stopped", function()
@@ -1840,6 +1960,62 @@ Test("raid profiles are edited in the window", function()
     Equal(a.ns.Raids.List()[1].d.s, before, "editing without touching the time keeps it")
 end)
 
+Test("the logging view records and shows boss fights", function()
+    local world = wow.NewWorld()
+    local a = world.Join("Anna Stone")
+    world.Run(20)
+    a.env.SlashCmdList.GUILDMANAGER("")
+    Click(a, "Close setup")
+    world.Run(1)
+    Click(a, "Logging")
+    assert(Shows(a, "The combat log is off.") and Shows(a, "No boss fights yet."), "empty")
+    Click(a, "Start recording")
+    world.Run(1)
+    Equal(a.logging, true, "started")
+    assert(Shows(a, "Runs until you stop it") and Shows(a, "needs the game's Advanced"), "status")
+    Click(a, "Turn on")
+    world.Run(1)
+    Equal(a.cvars.advancedCombatLogging, "1", "option")
+    assert(not Shows(a, "Turn on"), "nothing to fix")
+    a.cvars.damageMeterEnabled = "0"
+    a.ns.Fire("changed")
+    world.Run(1)
+    assert(Shows(a, "damage meter, which is off"), "meter off")
+    Click(a, "Turn on")
+    Click(a, "Stop recording")
+    world.Run(1)
+    Equal(a.logging, false, "stopped")
+    a.env.SlashCmdList.GUILDMANAGER("log")
+    Equal(a.logging, true, "by command")
+    for _, frame in ipairs(a.frames) do
+        if frame._kind == "CheckButton" and frame:IsVisible() and not frame._checked then
+            frame._checked = true
+            frame._scripts.OnClick(frame)
+        end
+    end
+    Equal(a.ns.db.recordCombatLog, true, "automatic")
+
+    EnterRaid(world, { a }, a)
+    Fight(world, a, 7, 100, 1, { [0] = { { "Anna Stone", 50000, { { spellID = 5, totalAmount = 50000 } } } },
+        [9] = { { "Anna Stone", 0 } } })
+    a.inCombat = false
+    world.Run(10)
+    assert(Shows(a, "Boss 7") and Shows(a, "1:40") and Shows(a, "500 damage per second, 1 death"), "fight")
+    assert(Shows(a, "50.0K") and Shows(a, "100%"), "row")
+    for _, frame in ipairs(a.frames) do
+        if frame.cells and frame.item and frame:IsVisible() then frame._scripts.OnEnter(frame) end
+    end
+    Choose(a, "Deaths")
+    assert(Shows(a, "Deaths") and not Shows(a, "Per second"), "another list")
+    Choose(a, "Dispels")
+    assert(Shows(a, "Nobody in this fight."), "none")
+    Click(a, "Export")
+    Click(a, "Delete")
+    world.Run(1)
+    assert(Shows(a, "No boss fights yet."), "deleted")
+    LeaveRaid(a)
+end)
+
 Test("quest items can be requested", function()
     local world = wow.NewWorld()
     local a, b = world.Join("Anna Stone"), world.Join("Bert Hill")
@@ -1891,8 +2067,7 @@ Test("quest items can be requested", function()
     Equal(Box(a, "type its name"):GetText(), "Dark Iron Bar", "form filled in")
     Equal(Box(a, "Optional"):GetText(), "For the quest Anthion's Strange Request", "note")
     Click(a, "Post")
-    Click(a, "From a quest")
-    assert(Shows(a, "Requested"), "marked")
+    assert(Shows(a, "Items for your quests") and Shows(a, "Requested 3"), "back in the list, marked")
     a.binds[22926] = 1
     a.Fire("QUEST_LOG_UPDATE")
     world.Run(1)
@@ -1908,6 +2083,61 @@ Test("quest items can be requested", function()
     a.quests = {}
     Click(a, "From a quest")
     assert(Shows(a, "None of your quests need items"), "empty")
+end)
+
+Test("the ingredients of a recipe can be requested", function()
+    local world = wow.NewWorld()
+    local a, b = world.Join("Anna Stone"), world.Join("Bert Hill")
+    world.spells = { [22926] = "Cured Rugged Hide" }
+    world.Run(20)
+    Learn(b, { { line = 165, name = "Leatherworking", rank = 300, recipes = { [22926] = true } } })
+    OpenWindow(world, b, 1)
+    world.Run(12)
+    local reagents = { { 8170, 4 }, { 14341, 2 }, { 14342, 1 } }
+    local itemNames = { [22926] = "Cured Rugged Hide", [8170] = "Rugged Leather", [14341] = "Rune Thread" }
+    a.env.C_TradeSkillUI.GetRecipeSchematic = function(id)
+        local slots = {}
+        for _, reagent in ipairs(reagents) do
+            table.insert(slots, { required = true, quantityRequired = reagent[2], reagents = { { itemID = reagent[1] } } })
+        end
+        return { icon = 1, outputItemID = id, reagentSlotSchematics = slots }
+    end
+    a.env.C_Item.GetItemNameByID = function(id) return itemNames[id] end
+    a.itemCounts[8170], a.itemCounts[14341] = 3, 2
+    a.binds[22926] = 1
+
+    a.env.SlashCmdList.GUILDMANAGER("")
+    Click(a, "Close setup")
+    world.Run(1)
+    Click(a, "Members")
+    Click(a, "Professions")
+    assert(Shows(a, "BoP") and Shows(a, "Mats"), "also for an item that can't be requested")
+    Click(a, "Mats")
+    assert(Shows(a, "Ingredients for a recipe") and Shows(a, "Cured Rugged Hide"), "list")
+    assert(Shows(a, "Rugged Leather|r x1") and Shows(a, "You have 3 of 4."), "one missing")
+    assert(Shows(a, "Have it") and Shows(a, "Loading") and not Shows(a, "Request all"), "only one to request")
+    itemNames[14342] = "Mooncloth"
+    for _, frame in ipairs(a.frames) do
+        if frame._text == "1" and frame._kind == "EditBox" and frame:IsVisible() then frame:SetText("5") end
+    end
+    assert(Shows(a, "Rugged Leather|r x17") and Shows(a, "Rune Thread|r x8") and Shows(a, "Mooncloth|r x5"), "five times")
+    Click(a, "Request")
+    Equal(Box(a, "Optional"):GetText(), "To make Cured Rugged Hide", "note")
+    Click(a, "Back")
+    assert(Shows(a, "Rugged Leather|r x17"), "back in the list, still five times")
+    Click(a, "Request")
+    Click(a, "Post")
+    assert(Shows(a, "Requested 17"), "marked")
+    Click(a, "Request all")
+    world.Run(3)
+    local posted = {}
+    for _, listing in ipairs(b.ns.Market.Board().w) do table.insert(posted, listing.d.it.n .. " " .. listing.d.it.q) end
+    table.sort(posted)
+    Equal(table.concat(posted, ","), "Mooncloth 5,Rugged Leather 17,Rune Thread 8", "Bert sees them")
+    Click(a, "From a quest")
+    assert(Shows(a, "Items for your quests") and not Shows(a, "Times to craft"), "quests are separate")
+    Click(a, "Back")
+    Click(a, "Members")
 end)
 
 Test("someone without a guild gets a message, not an error", function()

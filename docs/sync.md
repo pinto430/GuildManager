@@ -67,7 +67,7 @@ them appear if permission is given later. If the roster can't be read, nothing i
 
 ## Raid history
 
-[History.lua](../GuildManager/History.lua) records boss kills (`ENCOUNTER_END`), the group at
+[History.lua](../GuildManager/Raids/History.lua) records boss kills (`ENCOUNTER_END`), the group at
 each kill, and loot from the roll history (`C_LootHistory`) and `ENCOUNTER_LOOT_RECEIVED`.
 Loot chat lines can't be used, because the game hides their text from addons inside raids. So
 master loot may be missing, and can be added by hand.
@@ -81,7 +81,7 @@ master loot may be missing, and can be added by hand.
 
 ## Professions
 
-[Professions.lua](../GuildManager/Professions.lua) keeps one record per character: skill levels
+[Professions.lua](../GuildManager/Members/Professions.lua) keeps one record per character: skill levels
 (`GetProfessions`) and the IDs of learned recipes (`C_TradeSkillUI`), stored as differences to
 keep them small, and known specializations (as spells, `C_SpellBook`). Names, icons and reagents come from each player's own game. New recipes are
 shared at once, skill gains at most every 15 minutes. Recipes in someone else's linked window
@@ -89,7 +89,7 @@ are ignored.
 
 ## Members
 
-[Members.lua](../GuildManager/Members.lua) keeps one record per character: class, level, item level,
+[Members.lua](../GuildManager/Members/Members.lua) keeps one record per character: class, level, item level,
 primary and secondary spec, and which attunement items it has. A new key or spec is shared at
 once, level and gear at most every 15 minutes. An alt's record names its main. Nobody can check that, so
 it only groups characters on screen and never gives permissions. 0.4.0 drops the name when it passes a
@@ -106,7 +106,7 @@ this, so treat posts like guild chat, not like a contract.
 ## Changing the format
 
 If a change would confuse older versions, raise the number in `PREFIX` in
-[Comm.lua](../GuildManager/Comm.lua). Old and new versions then ignore each other.
+[Comm.lua](../GuildManager/Core/Comm.lua). Old and new versions then ignore each other.
 
 ## Sources
 

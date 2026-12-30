@@ -33,13 +33,22 @@ function ns.RegisterSettings()
         .. "Raids > History.", false, function()
             ns.CombatLog.Check()
             ns.Members.Share()
+            ns.Fire("changed")
         end)
+    AddCheckbox("recordFights", "Keep stats of raid boss fights",
+        "Copies the numbers of the game's own damage meter after each boss fight, to look at under "
+        .. "Raids > Logging. They stay on this computer.", true, function() ns.Fire("changed") end)
     AddSlider("syncMinutes", "Check for updates every",
         "Changes are always shared at once. This is how often to double-check that nothing was missed.",
         5, 2, 30, 1, " min")
     AddSlider("windowScale", "Window size", "Makes the guild window larger or smaller.",
         100, 70, 150, 5, "%", ns.ApplyWindowScale)
     Settings.RegisterAddOnCategory(category)
+end
+
+-- Changes a setting from elsewhere, as if done on the settings page.
+function ns.SetSetting(key, value)
+    Settings.SetValue("GuildManager_" .. key, value)
 end
 
 function ns.OpenSettings()

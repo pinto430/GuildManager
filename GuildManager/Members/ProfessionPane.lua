@@ -105,19 +105,29 @@ local function RequestRecipe(recipe, crafter)
     })
 end
 
-local function CreateRecipeRow(row)
-    row.request = UI.Button(row, "+", 24, function() RequestRecipe(row.item, row.item.crafter) end)
-    row.request:SetPoint("RIGHT", -4, 0)
-    row.request:SetScript("OnEnter", function()
-        GameTooltip:SetOwner(row.request, "ANCHOR_RIGHT")
-        GameTooltip:SetText("Request this")
-        GameTooltip:AddLine(Permissions.Can(ns.me, "request")
-            and "Opens a new request in the Market. Nothing is posted until you click Post."
+local function RequestButton(row, text, width, title, explanation, onClick)
+    local button = UI.Button(row, text, width, onClick)
+    button:SetScript("OnEnter", function()
+        GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+        GameTooltip:SetText(title)
+        GameTooltip:AddLine(Permissions.Can(ns.me, "request") and explanation
             or "Your guild rank can't post requests.", 1, 1, 1, true)
         GameTooltip:Show()
     end)
-    row.request:SetScript("OnLeave", GameTooltip_Hide)
-    row.request:SetMotionScriptsWhileDisabled(true)
+    button:SetScript("OnLeave", GameTooltip_Hide)
+    button:SetMotionScriptsWhileDisabled(true)
+    return button
+end
+
+local function CreateRecipeRow(row)
+    row.request = RequestButton(row, "+", 24, "Request this",
+        "Opens a new request in the Market. Nothing is posted until you click Post.",
+        function() RequestRecipe(row.item, row.item.crafter) end)
+    row.request:SetPoint("RIGHT", -4, 0)
+    row.mats = RequestButton(row, "Mats", 48, "Request the ingredients",
+        "Lists what this needs and what you have, to request one or all of them.",
+        function() ns.OpenIngredients(row.item) end)
+    row.mats:SetPoint("RIGHT", -32, 0)
     row.bound = UI.Label(row, "BoP", "GameFontDisableSmall")
     row.bound:SetPoint("RIGHT", -6, 0)
     row.icon = row:CreateTexture(nil, "ARTWORK")
@@ -125,7 +135,7 @@ local function CreateRecipeRow(row)
     row.icon:SetPoint("LEFT", 6, 0)
     row.name = UI.Label(row, "", "GameFontHighlight")
     row.name:SetPoint("LEFT", 30, 0)
-    row.name:SetPoint("RIGHT", row.request, "LEFT", -6, 0)
+    row.name:SetPoint("RIGHT", row.mats, "LEFT", -6, 0)
     row.name:SetWordWrap(false)
     row:SetScript("OnEnter", ShowRecipeTooltip)
     row:SetScript("OnLeave", GameTooltip_Hide)
@@ -139,6 +149,8 @@ local function UpdateRecipeRow(row, item)
     row.request:SetShown(not isBound)
     row.bound:SetShown(isBound)
     row.request:SetEnabled(Permissions.Can(ns.me, "request"))
+    row.mats:SetShown(details.reagents[1] ~= nil)
+    row.mats:SetEnabled(Permissions.Can(ns.me, "request"))
 end
 
 local function CreateDetail(parent, pane)

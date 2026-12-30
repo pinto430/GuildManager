@@ -3,6 +3,17 @@
 Versions follow [Semantic Versioning](https://semver.org/). Keep the top entry in step
 with `## Version` in [GuildManager.toc](GuildManager/GuildManager.toc).
 
+## Unreleased
+
+- Logging, a new view in Raids: start and stop the combat log with one button or /gman log, and choose to record
+  your raids automatically. Stopping it yourself in a raid keeps it off when you run back in.
+- Stats of raid boss fights, kills and wipes: damage, healing, damage taken, deaths, interrupts and dispels
+  per player, with top spells and a comparison with the best of that class on the same boss. They come from the
+  game's own damage meter after combat, and stay on your computer. Export copies a fight as a table.
+- Mats, next to a recipe: lists its ingredients and what you have, for as many crafts as you type in.
+  Request them one by one, or all at once. The + still requests the finished item.
+- After requesting one item of a quest or recipe, you return to its list for the next one.
+
 ## 0.5.0
 
 - Requests for quests: From a quest, in the Requests tab, lists the items your quests still need and

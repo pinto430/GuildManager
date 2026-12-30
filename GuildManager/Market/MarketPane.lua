@@ -290,11 +290,17 @@ local function CreateForm(parent, pane)
             return
         end
         form:Hide()
-        pane:Select(listing.id)
+        if form.fromItems then
+            pane.quests:Show() -- to request the next one
+            pane:Refresh()
+        else
+            pane:Select(listing.id)
+        end
     end)
     save:SetPoint("TOPLEFT", 84, -238)
     local back = UI.Button(form, "Back", 80, function()
         form:Hide()
+        pane.quests:SetShown(form.fromItems)
         pane:Refresh()
     end)
     back:SetPoint("LEFT", save, "RIGHT", 6, 0)
@@ -303,11 +309,13 @@ local function CreateForm(parent, pane)
     expiry:SetPoint("TOPLEFT", 90, -292)
     expiry:SetPoint("TOPRIGHT", -10, -292)
 
-    -- preset fills in a new listing: { item, note, isGuild }.
+    -- preset fills in a new listing: { item, note, isGuild, fromItems }. With fromItems, the form
+    -- goes back to the list of items for a quest or recipe.
     function form:Open(listingType, listing, preset)
         local words = WORDING[listingType]
         local item = listing and listing.d.it or preset and preset.item
         self.listingType = listingType
+        self.fromItems = preset ~= nil and preset.fromItems == true
         self.listingID = listing and listing.id
         self.heading:SetText(listing and words.edit or words.new)
         self.priceLabel:SetText(words.price)
@@ -358,9 +366,7 @@ function ns.CreateMarketPane(parent)
     end)
     pane.create:SetPoint("BOTTOMLEFT", 6, 8)
     pane.fromQuest = UI.Button(pane, "From a quest", 110, function()
-        pane.form:Hide()
-        pane.quests:Show()
-        pane:Refresh()
+        pane:OpenItems(nil)
     end)
     pane.fromQuest:SetPoint("LEFT", pane.create, "RIGHT", 4, 0)
     pane.noCreate = UI.Label(pane, "", "GameFontDisableSmall")
@@ -375,8 +381,8 @@ function ns.CreateMarketPane(parent)
     pane.detail:SetAllPoints()
     pane.form = CreateForm(right, pane)
     pane.form:SetAllPoints()
-    pane.quests = ns.CreateQuestView(right, function(quest, item)
-        pane:Edit("w", nil, { item = item, note = ns.Quests.Note(quest) })
+    pane.quests = ns.CreateQuestView(right, function(project, item)
+        pane:Edit("w", nil, { item = item, note = project.note, fromItems = true })
     end, function()
         pane.quests:Hide()
         pane:Refresh()
@@ -404,6 +410,13 @@ function ns.CreateMarketPane(parent)
         self.form:Open(listingType, listing, preset)
         local isGuild = listing and Market.IsGuildRequest(listing) or preset and preset.isGuild
         self:ShowView(isGuild and "g" or listingType)
+    end
+
+    -- Lists the items our quests need, or those for a recipe { id, name }.
+    function pane:OpenItems(recipe)
+        self.form:Hide()
+        self.quests:Open(recipe)
+        self:ShowView("w")
     end
 
     function pane:Refresh()

@@ -41,46 +41,6 @@ local function DescribeNew(record)
     return ("%s claimed %s x%d. See the Market tab."):format(record.a, parent.d.it.n, data.q)
 end
 
-function ns.FormatTime(timestamp)
-    return date("%a %b %d, %H:%M", timestamp)
-end
-
--- How far server time is ahead of our own clock, in seconds. nil if the game can't say.
--- Comparing the two clocks now, instead of storing time zones, stays right when both
--- change to daylight saving time. If only one does, times after that are an hour off
--- until it happens.
-local function ServerShift()
-    local now, onServer = ns.Now(), C_DateAndTime.GetServerTimeLocal()
-    if not onServer or math.abs(onServer - now) > ns.DAY then return nil end
-    local here, utc = date("*t", now), date("!*t", now)
-    local days = here.yday - utc.yday
-    if here.year ~= utc.year then days = here.year > utc.year and 1 or -1 end
-    local ahead = days * ns.DAY + (here.hour - utc.hour) * 3600 + (here.min - utc.min) * 60
-    -- Time zones are whole quarter hours; this removes small clock differences.
-    return math.floor((onServer - now - ahead) / 900 + 0.5) * 900
-end
-
--- Server time as "23:00", or "Mon 02:00" if it's another day there. nil if unknown.
-function ns.FormatServerTime(timestamp)
-    local shift = ServerShift()
-    if not shift then return nil end
-    local moved = timestamp + shift
-    local isSameDay = date("%Y%m%d", moved) == date("%Y%m%d", timestamp)
-    return date(isSameDay and "%H:%M" or "%a %H:%M", moved)
-end
-
--- A raid's start in our own time and in server time.
-function ns.FormatRaidTime(timestamp)
-    local server = ns.FormatServerTime(timestamp)
-    return ("%s your time%s"):format(ns.FormatTime(timestamp),
-        server and (" (%s server time)"):format(server) or "")
-end
-
--- For past dates, where the year matters.
-function ns.FormatDate(timestamp)
-    return date("%a %b %d %Y, %H:%M", timestamp)
-end
-
 -- Tells us when we move between standby and a spot. Places are saved, so this also works
 -- for changes made while we were offline.
 local PLACE_DELAY = 3 -- several sign-ups can arrive together

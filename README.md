@@ -25,8 +25,10 @@ the game yet. See [First test in game](#first-test-in-game).
   ask the guild for what's missing.
 - **Lockouts:** you are warned before signing up for a raid your character is saved to, and the leader sees
   it too. The calendar has a blue line at the weekly reset.
-- **Combat logs:** turn on "Record combat logs in raids" in Settings, and the game writes its combat log
-  while you raid. Upload the file to [Warcraft Logs](https://www.warcraftlogs.com), then use Add log link under
+- **Logging** (inside Raids): start or stop the game's combat log with one button or /gman log, or record your
+  raids automatically. Below it are stats of your raid boss fights, kills and wipes: damage, healing, damage taken,
+  deaths, interrupts and dispels per player, their top spells, and how each compares with the best of their class.
+- **Combat logs:** each player chooses for themselves whether the game writes its combat log while they raid. Upload the file to [Warcraft Logs](https://www.warcraftlogs.com), then use Add log link under
   Raids > History. Everyone can copy the link there, or export the raid as a table.
 - **Management:** the guild master chooses what each rank can do: create raids, edit raid
   profiles, record raids, post guild requests, post requests and sell items. Officers can look but
@@ -38,7 +40,8 @@ the game yet. See [First test in game](#first-test-in-game).
   much you have, and who in the guild can make it. Request one item or all of a quest.
 - **Professions** (inside Members): every profession with its members below, and their specialization,
   such as Armorsmith or Goblin Engineer. The + next to a recipe starts a request for it.
-  Items that bind when picked up show BoP instead. Click a member for their recipes, or search
+  Items that bind when picked up show BoP instead. Mats lists the recipe's ingredients and how many you
+  have, for as many crafts as you type in. Request one of them or all. Click a member for their recipes, or search
   for a recipe to see who can make it. Hover over a recipe for its reagents.
 - **Members:** level, item level, dual spec, professions, attunements and dungeon keys of each
   member, and how many of the last 30 days' raids they joined. Filter by role, or by who has or
@@ -90,7 +93,10 @@ the game yet. See [First test in game](#first-test-in-game).
   checked. A second raid by the same leader that week counts as the same run.
 - Addons can't send files or open web pages, so logs are uploaded by hand and links are copied.
   Warcraft Logs needs Options > Network > Advanced Combat Logging. The addon tells you if it's off.
-- A combat log you started yourself is never stopped. Only one person needs to record.
+- A combat log you started yourself runs until you stop it. Only one person needs to record.
+- Addons can't read the combat log. Stats come from the game's own damage meter (Options > Advanced Options), which
+  hides its numbers during combat, so a fight appears a few seconds after it. The last 150 are kept, on your computer
+  only. "Of best" compares within your own records. It isn't a Warcraft Logs percentile.
 - A raid is recorded if at least half the group is in the guild, and someone whose rank can
   record raids is there with the addon. It is shared after that person leaves the raid.
 - History is shared for 90 days. Members keep what they already received, but someone new only
@@ -105,11 +111,19 @@ then restart the game.
 
 ```
 GuildManager/   the addon; this folder is what the game loads
+  Core/         startup, saved data, syncing, dates, chat messages, item names
+  Raids/        raids, profiles, calendar, history, logging and lockouts
+  Market/       requests, sales and quest items
+  Members/      characters, alts and professions
+  Management/   what each rank may do
+  UI/           the main window, setup, settings and shared controls
 tests/          simulated guild with several clients
 docs/sync.md    how syncing works, and why
 docs/raids.md   where the raid defaults come from, and how to update them
 scripts/        link.ps1 links the addon into the game folder
 ```
+
+Each folder holds both the data code and the windows (`...Pane.lua`) of its section.
 
 Link once with `powershell -ExecutionPolicy Bypass -File scripts\link.ps1`. After that,
 save and type `/reload`. Restart the game if you added files or changed the `.toc`.

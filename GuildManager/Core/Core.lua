@@ -10,6 +10,7 @@ local DEFAULTS = {
     syncMinutes = 5,
     alerts = true,
     recordCombatLog = false,
+    recordFights = true,
 }
 
 -- Tiny event bus between the data layer and the UI.
@@ -66,6 +67,18 @@ end
 function ns.CleanInteger(value, low, high)
     if type(value) ~= "number" or value ~= value then return nil end
     return math.floor(math.max(low, math.min(high, value)))
+end
+
+-- One line of a table for a spreadsheet. Names come from other players, so nothing may start
+-- a formula.
+function ns.CsvLine(...)
+    local cells = {}
+    for index = 1, select("#", ...) do
+        local text = tostring((select(index, ...)) or "")
+        if text:find("^[=+%-@]") then text = "'" .. text end
+        cells[index] = text:find('[,"]') and '"' .. text:gsub('"', '""') .. '"' or text
+    end
+    return table.concat(cells, ",")
 end
 
 -- An item is { i = itemID or nil, n = name, q = quantity }.
@@ -193,6 +206,8 @@ SlashCmdList.GUILDMANAGER = function(message)
         ns.OpenSetup()
     elseif command == "sync" then
         ns.Print(ns.Sync.Now() and "Checking for updates..." or ns.Sync.StatusText())
+    elseif command == "log" then
+        ns.CombatLog.SetRecording(not ns.CombatLog.IsRecording())
     elseif command == "status" then
         ns.Print(ns.Sync.StatusText())
     else

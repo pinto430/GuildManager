@@ -174,9 +174,9 @@ function wow.NewWorld()
         local client = {
             name = name, locked = options.locked or false, online = true, events = {}, timers = {},
             frames = {}, prints = {}, tokens = 10, throttled = 0, missingGlobals = {}, writes = {},
-            invited = {}, whispers = {}, itemCounts = {},
+            invited = {}, whispers = {}, itemCounts = {}, cvars = { damageMeterEnabled = "1" }, meter = {},
             level = 60, itemLevel = 55.7, keyring = {}, knownSpells = {}, binds = {}, quests = {}, saved = {},
-            professions = {}, drops = {}, quality = {},
+            professions = {}, drops = {}, quality = {}, settings = {},
         }
         function client.InRaid(unit)
             local index = unit and unit:match("^raid(%d+)$")
@@ -219,7 +219,9 @@ function wow.NewWorld()
             print = function(text) table.insert(client.prints, text) end,
             strtrim = function(text) return (text:gsub("^%s+", ""):gsub("%s+$", "")) end,
             tinsert = table.insert, date = os.date, time = LocalTime,
-            issecretvalue = function() return false end,
+            issecretvalue = function(value)
+                return client.secret == true and type(value) == "number" and value >= 1000
+            end,
             hooksecurefunc = function(target, fn) client.hooks = client.hooks or {} client.hooks[target] = fn end,
             -- client.raid = { map, name, leader, members = { { name, class, isGuest } } } while in a raid.
             UnitName = function(unit)
@@ -249,7 +251,28 @@ function wow.NewWorld()
                 if state ~= nil then client.logging = state end
                 return client.logging or false
             end,
-            C_CVar = { GetCVarBool = function() return client.advancedLog or false end },
+            C_CVar = { GetCVarBool = function(name) return client.cvars[name] == "1" end,
+                SetCVar = function(name, value) client.cvars[name] = value return true end },
+            -- client.meter = { { sessionID, name, durationSeconds, lists = { [type] = sources } } }, where a
+            -- source may have spells = { { spellID, totalAmount } }. client.secret: high numbers are hidden.
+            C_DamageMeter = {
+                IsDamageMeterAvailable = function() return true, "" end,
+                GetAvailableCombatSessions = function() return client.meter end,
+                GetCombatSessionFromID = function(id, kind)
+                    for _, session in ipairs(client.meter) do
+                        if session.sessionID == id then
+                            return { combatSources = session.lists[kind] or {}, durationSeconds = session.durationSeconds }
+                        end
+                    end
+                end,
+                GetCombatSessionSourceFromID = function(id, kind, guid)
+                    for _, session in ipairs(client.meter) do
+                        for _, source in ipairs(session.sessionID == id and session.lists[kind] or {}) do
+                            if source.sourceGUID == guid then return { combatSpells = source.spells or {} } end
+                        end
+                    end
+                end,
+            },
             C_TradeSkillUI = {
                 OpenTradeSkill = function(line)
                     for index, entry in ipairs(client.professions) do
@@ -339,7 +362,8 @@ function wow.NewWorld()
             GuildControlGetNumRanks = function() return #world.ranks end,
             GuildControlGetRankName = function(rank) return world.ranks[rank] end,
             IsInGroup = function() return false end, IsInRaid = function() return client.raid ~= nil end,
-            GetNumGroupMembers = function() return client.raid and #client.raid.members or 0 end, InCombatLockdown = function() return false end,
+            GetNumGroupMembers = function() return client.raid and #client.raid.members or 0 end,
+            InCombatLockdown = function() return client.inCombat or false end,
             C_GuildInfo = { GuildRoster = function() end,
                 IsGuildOfficer = function() return RankOf(name) <= 2 end },
             C_PartyInfo = { InviteUnit = function(who) table.insert(client.invited, who) end },
@@ -358,6 +382,7 @@ function wow.NewWorld()
                 end,
             },
             Enum = { BagIndex = { Keyring = -1 },
+                DamageMeterType = { DamageDone = 0, HealingDone = 2, Interrupts = 5, Dispels = 6, DamageTaken = 7, Deaths = 9 },
                 ItemBind = { OnAcquire = 1, OnEquip = 2, Quest = 4, ToWoWAccount = 7, ToBnetAccount = 8 }, SendAddonMessageResult = {
                 Success = 0, AddonMessageThrottle = 3, ChannelThrottle = 8, AddOnMessageLockdown = 11,
             } },
@@ -434,7 +459,16 @@ function wow.NewWorld()
             Settings = {
                 VarType = { Boolean = 1, Number = 2 },
                 RegisterVerticalLayoutCategory = function() return { GetID = function() return 1 end } end,
-                RegisterAddOnSetting = function() return { SetValueChangedCallback = function() end } end,
+                RegisterAddOnSetting = function(_, variable, key, saved)
+                    local setting = { key = key, saved = saved }
+                    client.settings[variable] = setting
+                    return { SetValueChangedCallback = function(_, fn) setting.changed = fn end }
+                end,
+                SetValue = function(variable, value)
+                    local setting = client.settings[variable]
+                    setting.saved[setting.key] = value
+                    if setting.changed then setting.changed() end
+                end,
                 CreateCheckbox = function() end, CreateSlider = function() end,
                 CreateSliderOptions = function() return { SetLabelFormatter = function() end } end,
                 RegisterAddOnCategory = function() end, OpenToCategory = function() end,
