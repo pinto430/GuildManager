@@ -3,7 +3,7 @@
 A World of Warcraft: Forever addon for planning guild raids and trading within the guild.
 Data is shared directly between guild members who have the addon.
 
-**Status:** 0.5.0. The sync logic is tested in simulation, but nothing has been tested in
+**Status:** 0.6.0. The sync logic is tested in simulation, but nothing has been tested in
 the game yet. See [First test in game](#first-test-in-game).
 
 ## Features
