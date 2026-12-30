@@ -3,8 +3,10 @@
 Versions follow [Semantic Versioning](https://semver.org/). Keep the top entry in step
 with `## Version` in [GuildManager.toc](GuildManager/GuildManager.toc).
 
-## Unreleased
+## 0.6.0
 
+- Updating from an older version: delete the old GuildManager folder in AddOns first, then restart the game, as
+  files moved. Your saved data stays.
 - Logging, a new view in Raids: start and stop the combat log with one button or /gman log, and choose to record
   your raids automatically. Stopping it yourself in a raid keeps it off when you run back in.
 - Stats of raid boss fights, kills and wipes: damage, healing, damage taken, deaths, interrupts and dispels
