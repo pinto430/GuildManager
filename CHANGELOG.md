@@ -21,9 +21,16 @@ with `## Version` in [GuildManager.toc](GuildManager/GuildManager.toc).
   questing or a training dummy.
 - Those stats also show damage by target, which spells hurt the group most, and causes of death: when, the
   deadly hit, and the hits before it.
+- Timelines and uptimes of boss fights, from the combat log: health, mana, damage, healing and enemy abilities over
+  time, and how long buffs and debuffs were up. Addons can't read that log, so open it in the log viewer in
+  tools/log-viewer, press Copy for addon, and paste the text with Add log data in the Logging tab.
 - Mats, next to a recipe: lists its ingredients and what you have, for as many crafts as you type in.
   Request them one by one, or all at once. The + still requests the finished item.
 - After requesting one item of a quest or recipe, you return to its list for the next one.
+- Info, a new tab: the version, your rank and what it lets you do, how syncing is going, the main settings, and the
+  chat commands. Works without a guild.
+- Fixed: after using one of the addon's dropdowns, the game could block marking or promoting players from their
+  right-click menu. The addon now has its own dropdowns.
 - Whispering a raid leader, or someone in the Market, now reaches the character they are on.
 - Less work each time the window refreshes, most of all in guilds with many raids and listings.
 

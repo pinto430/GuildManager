@@ -19,6 +19,7 @@ Raids\RaidProfiles.lua
 Raids\History.lua
 Logging\CombatLog.lua
 Logging\Fights.lua
+Logging\LogData.lua
 Market\Market.lua
 Members\Professions.lua
 Members\Members.lua
@@ -34,6 +35,7 @@ Raids\ProfilePane.lua
 Raids\RaidWeek.lua
 Raids\HistoryPane.lua
 Logging\LogControls.lua
+Logging\LogChart.lua
 Logging\LogPane.lua
 Raids\RaidPane.lua
 Market\QuestPane.lua
@@ -41,6 +43,7 @@ Market\MarketPane.lua
 Members\ProfessionPane.lua
 Members\MemberPane.lua
 UI\SetupPane.lua
+UI\InfoPane.lua
 UI\Window.lua
 UI\MinimapButton.lua
 UI\Settings.lua

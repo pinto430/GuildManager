@@ -48,7 +48,8 @@ local AnySecret = ns.AnySecret
 --     w spells that hurt the group { i spell ID, a amount, u enemy or "" for several, o true if avoidable },
 --     g enemies { n name, a damage they took, p top attackers { n name, c class, a amount } },
 --     y first deaths { n name, c class, t seconds into the fight,
---       h last hits, the deadly one first { n spell, u enemy, a amount, b seconds before death, l health in % } } }
+--       h last hits, the deadly one first { n spell, u enemy, a amount, b seconds before death, l health in % } },
+--     log what LogData read of it, if the player added that }
 -- p is empty if the meter had no numbers, and w, g and y are nil. All fights of a run without a boss are
 -- added up in one with tr = true, which has no top spells, top attackers or times of death.
 -- Those of the open world have no e and k, are named after the enemy, and p is only the player.

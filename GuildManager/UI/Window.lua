@@ -1,10 +1,10 @@
--- Main window: tabs for raids, the market, members, logging and management, with the sync status below.
+-- Main window: tabs for raids, the market, members, logging, info and management, with the sync status below.
 local _, ns = ...
 
 local UI = ns.UI
 
 local WIDTH, HEIGHT = 800, 590
-local RAIDS, MARKET, MEMBERS, LOGGING, MANAGEMENT = 1, 2, 3, 4, 5
+local RAIDS, MARKET, MEMBERS, LOGGING, INFO, MANAGEMENT = 1, 2, 3, 4, 5, 6
 
 local window
 local refreshPending = false
@@ -24,7 +24,8 @@ local function Refresh()
     if not seesManagement and window.selectedTab == MANAGEMENT then PanelTemplates_SetTab(window, RAIDS) end
     local ready = ns.Store.IsOpen()
     -- Logs and stats are the player's own, so they work without a guild too.
-    local canShow = ready or window.selectedTab == LOGGING and not setupOpen
+    local isOwn = window.selectedTab == LOGGING or window.selectedTab == INFO
+    local canShow = ready or isOwn and not setupOpen
     window.noGuild:SetShown(not canShow)
     for index, pane in ipairs(window.panes) do
         pane:SetShown(canShow and not setupOpen and index == window.selectedTab)
@@ -72,6 +73,7 @@ local function CreateWindow()
         [MARKET] = ns.CreateMarketPane(frame),
         [MEMBERS] = ns.CreateMemberPane(frame),
         [LOGGING] = ns.CreateLogPane(frame),
+        [INFO] = ns.CreateInfoPane(frame),
         [MANAGEMENT] = ns.CreateManagementPane(frame),
     }
     for _, pane in ipairs(frame.panes) do
@@ -87,7 +89,7 @@ local function CreateWindow()
         .. "works without one.", "GameFontDisable")
     frame.noGuild:SetPoint("CENTER")
 
-    local names = { "Raids", "Market", "Members", "Logging", "Management" }
+    local names = { "Raids", "Market", "Members", "Logging", "Info", "Management" }
     local tabs = UI.Tabs(frame, names, "PanelTabButtonTemplate", function()
         setupOpen = false
         Refresh()

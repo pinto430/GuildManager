@@ -87,6 +87,16 @@ function UI.NumberBox(parent, width, digits)
     return box
 end
 
+-- A checkbox for one of the player's settings.
+function UI.SettingBox(parent, text, key)
+    local box = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+    box:SetSize(24, 24)
+    local label = UI.Label(box, text, "GameFontHighlightSmall")
+    label:SetPoint("LEFT", box, "RIGHT", 2, 0)
+    box:SetScript("OnClick", function(self) ns.SetSetting(key, self:GetChecked() and true or false) end)
+    return box
+end
+
 -- Gold, silver and copper boxes for one amount.
 function UI.MoneyBox(parent)
     local money = CreateFrame("Frame", nil, parent)
@@ -118,33 +128,6 @@ function UI.MoneyBox(parent)
         end
     end
     return money
-end
-
--- options: list of { key, name }, or { title } for a heading. Long lists scroll.
-function UI.Dropdown(parent, width, options, onChange)
-    local dropdown = CreateFrame("DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
-    dropdown:SetWidth(width)
-    dropdown.value = options[1].key or options[2].key
-    dropdown:SetupMenu(function(_, root)
-        if #options > 15 then root:SetScrollMode(400) end
-        for _, option in ipairs(options) do
-            if option.title then
-                root:CreateTitle(option.title)
-            else
-                root:CreateRadio(option.name, function(key)
-                    return dropdown.value == key
-                end, function(key)
-                    dropdown.value = key
-                    if onChange then onChange(key) end
-                end, option.key)
-            end
-        end
-    end)
-    function dropdown:SetValue(key)
-        self.value = key
-        self:GenerateMenu()
-    end
-    return dropdown
 end
 
 -- A scrolling list. build(row) runs once per row frame, update(row, item) on each refresh.
@@ -187,6 +170,98 @@ function UI.MakeSelectable(row)
     row.selected = row:CreateTexture(nil, "BACKGROUND")
     row.selected:SetAllPoints()
     row.selected:SetColorTexture(1, 0.82, 0, 0.18)
+end
+
+-- The open list of a dropdown. One is enough for all of them.
+local ROW_HEIGHT, MOST_ROWS = 20, 20
+local choices
+
+local function CreateChoices()
+    choices = CreateFrame("Frame", nil, UIParent)
+    choices:EnableMouse(true)
+    choices:Hide()
+    local border = choices:CreateTexture(nil, "BACKGROUND")
+    border:SetAllPoints()
+    border:SetColorTexture(0.45, 0.4, 0.3)
+    local back = choices:CreateTexture(nil, "BORDER")
+    back:SetPoint("TOPLEFT", 1, -1)
+    back:SetPoint("BOTTOMRIGHT", -1, 1)
+    back:SetColorTexture(0.06, 0.05, 0.04)
+    choices.list = UI.List(choices, ROW_HEIGHT, function(row)
+        UI.MakeSelectable(row)
+        row.name = UI.Line(row, "GameFontHighlightSmall")
+        row.name:SetPoint("LEFT", 8, 0)
+        row.name:SetPoint("RIGHT", -4, 0)
+        row.title = UI.Line(row, "GameFontNormalSmall")
+        row.title:SetPoint("LEFT", 4, 0)
+        row.title:SetPoint("RIGHT", -4, 0)
+        row:SetScript("OnClick", function()
+            local owner, option = choices.owner, row.item
+            if option.title then return end
+            choices:Hide()
+            owner:Choose(option.key)
+        end)
+    end, function(row, option)
+        row.name:SetText(option.title and "" or option.name)
+        row.title:SetText(option.title or "")
+        row:SetEnabled(not option.title)
+        row.selected:SetShown(not option.title and option.key == choices.owner.value)
+    end)
+    choices.list:SetPoint("TOPLEFT", 4, -4)
+    choices.list:SetPoint("BOTTOMRIGHT", -4, 4)
+    -- Also when the window around it closes, or it would be back with the window.
+    choices:SetScript("OnHide", function() choices:Hide() end)
+    choices:RegisterEvent("GLOBAL_MOUSE_DOWN")
+    choices:SetScript("OnEvent", function()
+        if choices:IsShown() and not choices:IsMouseOver() and not choices.owner:IsMouseOver() then choices:Hide() end
+    end)
+end
+
+-- options: list of { key, name }, or { title } for a heading. Long lists scroll.
+-- This isn't the game's own dropdown, because that shares its menus with the one for right-clicking a player. Once an
+-- addon has used those, the game may block marking or promoting someone.
+function UI.Dropdown(parent, width, options, onChange)
+    local dropdown = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    dropdown:SetSize(width, 22)
+    dropdown.options = options
+    dropdown.label = UI.Line(dropdown, "GameFontHighlightSmall")
+    dropdown.label:SetPoint("LEFT", 10, 0)
+    dropdown.label:SetPoint("RIGHT", -24, 0)
+    local arrow = dropdown:CreateTexture(nil, "OVERLAY")
+    arrow:SetSize(20, 20)
+    arrow:SetPoint("RIGHT", -3, 0)
+    arrow:SetTexture("Interface\\Buttons\\UI-ScrollBar-ScrollDownButton-Up")
+
+    function dropdown:SetValue(key)
+        self.value = key
+        for _, option in ipairs(options) do
+            if not option.title and option.key == key then self.label:SetText(option.name) end
+        end
+    end
+
+    -- What the player does, unlike SetValue.
+    function dropdown:Choose(key)
+        self:SetValue(key)
+        if onChange then onChange(key) end
+    end
+
+    dropdown:SetScript("OnClick", function(self)
+        if not choices then CreateChoices() end
+        local isOpen = choices:IsShown() and choices.owner == self
+        choices:Hide()
+        if isOpen then return end
+        choices.owner = self
+        choices:SetParent(self)
+        choices:SetFrameStrata("FULLSCREEN_DIALOG")
+        choices:ClearAllPoints()
+        choices:SetPoint("TOPLEFT", self, "BOTTOMLEFT", 0, -1)
+        choices:SetSize(math.max(width, 150), math.min(#options, MOST_ROWS) * (ROW_HEIGHT + 1) + 8)
+        choices:SetClampedToScreen(true)
+        choices:Show()
+        choices.list:SetItems(options)
+    end)
+    dropdown:SetValue(options[1].key or options[2].key)
+    return dropdown
 end
 
 function UI.Tabs(frame, names, template, onSelect)
@@ -412,39 +487,104 @@ function UI.AskNumber(question, onAccept)
     end)
 end
 
+-- A window with a large text box and a hint below it.
+local function CreateTextWindow(name)
+    local window = CreateFrame("Frame", name, UIParent, "ButtonFrameTemplate")
+    window:SetSize(520, 320)
+    window:SetPoint("CENTER")
+    ButtonFrameTemplate_HidePortrait(window)
+    window:SetFrameStrata("DIALOG")
+    window:EnableMouse(true)
+    tinsert(UISpecialFrames, name) -- Escape closes it
+    window.Inset:ClearAllPoints()
+    window.Inset:SetPoint("TOPLEFT", 6, -26)
+    window.Inset:SetPoint("BOTTOMRIGHT", -6, 30)
+    local scroll = CreateFrame("ScrollFrame", nil, window, "ScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", window.Inset, "TOPLEFT", 8, -8)
+    scroll:SetPoint("BOTTOMRIGHT", window.Inset, "BOTTOMRIGHT", -26, 8)
+    local box = CreateFrame("EditBox", nil, scroll)
+    box:SetMultiLine(true)
+    box:SetAutoFocus(false)
+    box:SetFontObject("ChatFontNormal")
+    box:SetSize(470, 20) -- without a height, an empty box can't be typed in
+    scroll:SetScrollChild(box)
+    -- The box is only as tall as its text, so a click below it counts too.
+    scroll:EnableMouse(true)
+    scroll:SetScript("OnMouseDown", function() box:SetFocus() end)
+    box:SetScript("OnEscapePressed", function() window:Hide() end)
+    window.box = box
+    window.hint = UI.Label(window, "", "GameFontHighlightSmall")
+    window.hint:SetPoint("BOTTOMLEFT", 12, 10)
+    return window
+end
+
+local pasteWindow
+local LEAST_PASTED = 40 -- characters that arrive at once
+
+local function Accept(text)
+    local problem = pasteWindow.onAccept(text)
+    if not problem then return pasteWindow:Hide() end
+    pasteWindow.box:SetText("")
+    pasteWindow.box:SetFocus()
+    pasteWindow.hint:SetText(ns.Orange(problem))
+end
+
+-- The game hands over a pasted text letter by letter within one frame. Collecting those is safer than reading the
+-- box, which may not cope with one very long word.
+local function CollectPasted(box)
+    local letters
+    local function Finish()
+        local text = table.concat(letters or {})
+        letters = nil
+        if #text < #box:GetText() then text = box:GetText() end
+        if pasteWindow:IsShown() and #text >= LEAST_PASTED then Accept(text) end
+    end
+    local function Begin()
+        if letters then return end
+        letters = {}
+        C_Timer.After(0, Finish)
+    end
+    box:SetScript("OnChar", function(_, letter)
+        Begin()
+        table.insert(letters, letter)
+    end)
+    box:SetScript("OnTextChanged", function(_, isTyping)
+        if isTyping then Begin() end
+    end)
+end
+
+-- Asks for a long text, which is taken as soon as it is pasted. onAccept(text) returns what is wrong with it, or nil
+-- to close the window.
+function UI.AskPaste(title, hint, acceptText, onAccept)
+    if not pasteWindow then
+        pasteWindow = CreateTextWindow("GuildManagerPasteFrame")
+        CollectPasted(pasteWindow.box)
+        pasteWindow.hint:SetWidth(410)
+        pasteWindow.accept = UI.Button(pasteWindow, "", 80, function() Accept(pasteWindow.box:GetText()) end)
+        pasteWindow.accept:SetPoint("BOTTOMRIGHT", -8, 5)
+    end
+    pasteWindow.onAccept = onAccept
+    pasteWindow.accept:SetText(acceptText)
+    pasteWindow:SetTitle(title)
+    pasteWindow.hint:SetText(hint)
+    pasteWindow.box:SetText("")
+    pasteWindow:Show()
+    pasteWindow.box:SetFocus()
+end
+
 -- A window with selected text to copy. Addons can't use the clipboard or open web pages.
 local copyWindow
 
 function UI.ShowCopy(title, text)
     if not copyWindow then
-        copyWindow = CreateFrame("Frame", "GuildManagerCopyFrame", UIParent, "ButtonFrameTemplate")
-        copyWindow:SetSize(520, 320)
-        copyWindow:SetPoint("CENTER")
-        ButtonFrameTemplate_HidePortrait(copyWindow)
-        copyWindow:SetFrameStrata("DIALOG")
-        copyWindow:EnableMouse(true)
-        tinsert(UISpecialFrames, "GuildManagerCopyFrame") -- Escape closes it
-        copyWindow.Inset:ClearAllPoints()
-        copyWindow.Inset:SetPoint("TOPLEFT", 6, -26)
-        copyWindow.Inset:SetPoint("BOTTOMRIGHT", -6, 30)
-        local scroll = CreateFrame("ScrollFrame", nil, copyWindow, "ScrollFrameTemplate")
-        scroll:SetPoint("TOPLEFT", copyWindow.Inset, "TOPLEFT", 8, -8)
-        scroll:SetPoint("BOTTOMRIGHT", copyWindow.Inset, "BOTTOMRIGHT", -26, 8)
-        local box = CreateFrame("EditBox", nil, scroll)
-        box:SetMultiLine(true)
-        box:SetAutoFocus(false)
-        box:SetFontObject("ChatFontNormal")
-        box:SetWidth(470)
-        scroll:SetScrollChild(box)
-        box:SetScript("OnEscapePressed", function() copyWindow:Hide() end)
+        copyWindow = CreateTextWindow("GuildManagerCopyFrame")
+        copyWindow.hint:SetText("Press Ctrl+C to copy, then Escape.")
+        local box = copyWindow.box
         box:SetScript("OnTextChanged", function(_, isTyping)
             if not isTyping then return end
             box:SetText(copyWindow.text) -- it's only for copying
             box:HighlightText()
         end)
-        copyWindow.box = box
-        local hint = UI.Label(copyWindow, "Press Ctrl+C to copy, then Escape.", "GameFontHighlightSmall")
-        hint:SetPoint("BOTTOMLEFT", 12, 10)
     end
     copyWindow.text = text
     copyWindow:SetTitle(title)

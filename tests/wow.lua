@@ -65,6 +65,39 @@ local function Unpack(text, position)
     return result, stop
 end
 
+-- Reads JSON without escapes other than those of quotes and backslashes.
+local function ReadJSON(text, position)
+    assert(position <= #text, "the JSON ends early")
+    position = text:find("%S", position)
+    local char = text:sub(position, position)
+    if char == '"' then
+        local stop = position
+        repeat
+            stop = text:find('["\\]', stop + 1)
+            local isEnd = text:sub(stop, stop) == '"'
+            if not isEnd then stop = stop + 1 end
+        until isEnd
+        return (text:sub(position + 1, stop - 1):gsub("\\(.)", "%1")), stop + 1
+    elseif char == "[" or char == "{" then
+        local result, close, value = {}, char == "[" and "]" or "}", nil
+        position = assert(text:find("%S", position + 1))
+        while text:sub(position, position) ~= close do
+            local key = #result + 1
+            if char == "{" then
+                key, position = ReadJSON(text, position)
+                position = text:find(":", position, true) + 1
+            end
+            value, position = ReadJSON(text, position)
+            result[key] = value
+            assert(position <= #text, "the JSON ends early")
+            position = text:find("[^%s,]", position)
+        end
+        return result, position + 1
+    end
+    local word = text:match("^[%w.+-]+", position)
+    return tonumber(word), position + #word
+end
+
 local METHODS = {}
 local function NewObject(client, kind)
     return setmetatable({ _client = client, _kind = kind, _shown = true, _scripts = {}, _text = "" }, METHODS)
@@ -102,20 +135,16 @@ function METHOD.GetNumber(o) return tonumber(o._text) or 0 end
 function METHOD.SetChecked(o, checked) o._checked = checked end
 function METHOD.GetChecked(o) return o._checked end
 function METHOD.SetEnabled(o, enabled) o._disabled = not enabled end
+function METHOD.IsMouseOver(o) return o._mouseOver == true end
+function METHOD.SetParent(o, parent) o._parent = parent end
 function METHOD.GetWidth() return 100 end
+function METHOD.GetFrameLevel() return 1 end
+function METHOD.GetLeft() return 0 end
 function METHOD.GetHeight() return 100 end
 function METHOD.GetCenter() return 0, 0 end
 function METHOD.GetEffectiveScale() return 1 end
 function METHOD.CreateTexture(o) return o._client.NewFrame("Texture", o) end
 function METHOD.CreateFontString(o) return o._client.NewFrame("FontString", o) end
-function METHOD.SetupMenu(o, generator) o._menu = generator o:GenerateMenu() end
-function METHOD.GenerateMenu(o)
-    o._radios = {}
-    o._menu(o, { SetScrollMode = function() end, CreateTitle = function() end, CreateRadio = function(_, text, isSelected, select, data)
-        isSelected(data)
-        o._radios[text] = function() select(data) end
-    end })
-end
 function METHOD.SetDataProvider(o, items)
     o._rows = {}
     for index, row in ipairs(o._pool) do row:SetShown(index <= #items) end
@@ -379,11 +408,13 @@ function wow.NewWorld()
             C_GuildInfo = { GuildRoster = function() end,
                 IsGuildOfficer = function() return RankOf(name) <= 2 end },
             C_PartyInfo = { InviteUnit = function(who) table.insert(client.invited, who) end },
+            C_AddOns = { GetAddOnMetadata = function(_, field) return field == "Version" and "1.2.3" or nil end },
             C_Timer = {
                 After = function(delay, fn) Timer(delay, fn) end,
                 NewTicker = function(period, fn) return Timer(period, fn, period) end,
             },
             C_EncodingUtil = {
+                DeserializeJSON = function(text) return (ReadJSON(text, 1)) end,
                 SerializeCBOR = Pack, DeserializeCBOR = function(text) return (Unpack(text, 1)) end,
                 CompressString = function(text) return text end, DecompressString = function(text) return text end,
                 EncodeBase64 = function(text)
@@ -393,7 +424,7 @@ function wow.NewWorld()
                     return (text:gsub("%x%x", function(hex) return string.char(tonumber(hex, 16)) end))
                 end,
             },
-            Enum = { BagIndex = { Keyring = -1 },
+            Enum = { BagIndex = { Keyring = -1 }, CompressionMethod = { Deflate = 0, Zlib = 1, Gzip = 2 },
                 DamageMeterType = { DamageDone = 0, HealingDone = 2, Absorbs = 4, Interrupts = 5, Dispels = 6, DamageTaken = 7,
                     AvoidableDamageTaken = 8, Deaths = 9, EnemyDamageTaken = 10 },
                 ItemBind = { OnAcquire = 1, OnEquip = 2, Quest = 4, ToWoWAccount = 7, ToBnetAccount = 8 }, SendAddonMessageResult = {
@@ -486,7 +517,7 @@ function wow.NewWorld()
                 CreateSliderOptions = function() return { SetLabelFormatter = function() end } end,
                 RegisterAddOnCategory = function() end, OpenToCategory = function() end,
             },
-            GuildManagerDB = options.db,
+            GuildManagerDB = options.db, GuildManagerLogData = options.logData,
         }
         api.UIParent, api.Minimap = client.NewFrame("Frame"), client.NewFrame("Frame")
         api.GameTooltip, api.StackSplitFrame = client.NewFrame("Frame"), client.NewFrame("Frame")

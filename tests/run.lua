@@ -1406,9 +1406,19 @@ end
 
 local function Choose(client, option)
     for _, frame in ipairs(client.frames) do
-        if frame._radios and frame._radios[option] and frame:IsVisible() then
-            frame._radios[option]()
-            return
+        for _, entry in ipairs(frame.options and frame:IsVisible() and frame.options or {}) do
+            if entry.name == option then
+                -- Open the list and click the row, as a player would.
+                frame._scripts.OnClick(frame)
+                for _, row in ipairs(client.frames) do
+                    if row.item == entry and row:IsVisible() then
+                        row._scripts.OnClick(row)
+                        assert(not row:IsVisible(), "the list closes")
+                        return
+                    end
+                end
+                error("the list has no row for " .. option, 2)
+            end
         end
     end
     error("no visible menu with " .. option, 2)
@@ -1796,7 +1806,7 @@ Test("the window works from creating a raid to replying to a request", function(
     a.env.SlashCmdList.GUILDMANAGER("settings")
 
     for name in pairs(a.missingGlobals) do
-        assert(name == "GuildManagerDB", "undefined global: " .. name)
+        assert(name == "GuildManagerDB" or name == "GuildManagerLogData", "undefined global: " .. name)
     end
     for name in pairs(a.writes) do
         assert(name:match("^GuildManager") or name:match("^SLASH_GUILDMANAGER"), "global written: " .. name)
@@ -2553,6 +2563,184 @@ Test("the ingredients of a recipe can be requested", function()
     assert(Shows(a, "Items for your quests") and not Shows(a, "Times to craft"), "quests are separate")
     Click(a, "Back")
     Click(a, "Members")
+end)
+
+-- What the log viewer's Copy for addon makes, in the test's stand-in for Base64.
+local function LogText(json)
+    return "GML1:" .. (json:gsub(".", function(char) return ("%02x"):format(char:byte()) end))
+end
+
+Test("pasted log data is added to the fight it belongs to, and drawn", function()
+    local world = wow.NewWorld()
+    local a = world.Join("Anna Stone")
+    world.Run(20)
+    EnterDungeon(world, { a })
+    for _ = 1, 2 do -- two pulls of the same boss
+        Fight(world, a, 21, 60, 0, { [0] = { { "Anna Stone", 6000 } } })
+        a.inCombat = false
+        a.Fire("PLAYER_REGEN_ENABLED")
+        world.Run(300)
+    end
+    local LogData, list = a.ns.LogData, a.ns.Fights.List()
+    Equal(#list, 2, "pulls")
+    local function Entry(id, at, more)
+        return ('{"e":%d,"n":"Boss","at":%d,"l":60,"s":20,"d":[100,0,250],"t":[1,2,3],"h":[0,0,0],"p":[{"n":"Anna |cffStone",'
+            .. '"h":"-yA","w":"yyZ","k":"Rage","m":0,"x":[41.5]}],"a":[{"n":"Boss","s":"Fire \\"Nova\\"","t":[5.2,30]}],'
+            .. '"u":[{"n":"Boss","b":1,"r":[{"s":"Sunder","f":"Anna","d":1,"p":50,"c":2,"w":[0,15,30,45]}]},'
+            .. '{"n":"Anna","r":[{"s":"Shout","f":"self","p":100,"c":1,"w":[0,60]}]}]%s}'):format(id, at, more or "")
+    end
+    local text = LogText('{"v":1,"f":[' .. Entry(21, list[2].at + 3) .. "," .. Entry(21, list[2].at + 4000) .. ","
+        .. Entry(99, list[2].at) .. "]}")
+    Equal(table.concat({ LogData.Add(text) }, " "), "1 0 2", "added, known and unmatched")
+    Equal(table.concat({ LogData.Add(text:sub(1, 40) .. "\n" .. text:sub(41)) }, " "), "0 1 2", "again, with a line break")
+    Equal(list[1].log, nil, "the other pull")
+    local log = list[2].log
+    Equal(log.p[1].n, "Anna cffStone", "names are cleaned")
+    Equal(tostring(LogData.Level(log.p[1].h, 1)) .. LogData.Level(log.p[1].h, 2) .. LogData.Level(log.p[1].h, 3), "nil10", "levels")
+    Equal(LogData.Level("Zat", 2) .. " " .. LogData.Level("Zat", 3), "0.52 0.9", "levels between")
+    for _, wrong in ipairs({ "", "hello", "GML1:zz", LogText('{"v":2,"f":[]}'), LogText('{"v":1'), LogText("[]") }) do
+        Equal(LogData.Add(wrong), nil, "refused: " .. wrong)
+    end
+    Equal(LogData.Add(LogText('{"v":1,"f":[5,{"e":21,"at":1},{"e":21,"at":1,"l":90000,"s":1}]}')), 0, "nonsense is skipped")
+
+    a.env.SlashCmdList.GUILDMANAGER("")
+    a.ns.OpenLogging("all")
+    world.Run(1)
+    Choose(a, "Timeline: health")
+    world.Run(1)
+    assert(Shows(a, "Select one of the boss fights"), "a whole run has none")
+    local function ClickRow(fight)
+        for _, frame in ipairs(a.frames) do
+            if frame.item and frame.item.fight == fight and frame:IsVisible() then
+                frame._scripts.OnClick(frame)
+                world.Run(1)
+                return
+            end
+        end
+        error("no row of this fight", 2)
+    end
+    ClickRow(list[1])
+    assert(Shows(a, "Nothing from the combat log was added"), "what to do")
+    ClickRow(list[2])
+    assert(Shows(a, "with log data") and Shows(a, "Health, lowest first") and Shows(a, "died at 0:41"), "timeline")
+    assert(Shows(a, 'Fire "Nova"') and Shows(a, "up to 250 per second") and Shows(a, "0:30"), "abilities and axis")
+    -- Every row's tooltip, inside the chart and on its name
+    local function PointAtAll()
+        local count = 0
+        for _, x in ipairs({ 5, 155, 400 }) do
+            a.api.GetCursorPosition = function() return x, 5 end
+            for _, frame in ipairs(a.frames) do
+                if frame.marks and frame:IsVisible() then
+                    frame._scripts.OnEnter(frame)
+                    frame._scripts.OnUpdate(frame)
+                    frame._scripts.OnLeave(frame)
+                    count = count + 1
+                end
+            end
+        end
+        a.api.GameTooltip:Hide()
+        return count
+    end
+    Equal(PointAtAll(), 21, "rows, three times")
+    Choose(a, "Timeline: mana")
+    world.Run(1)
+    assert(Shows(a, "Mana, rage or energy") and Shows(a, "Rage"), "power")
+    Choose(a, "Uptime on enemies")
+    world.Run(1)
+    assert(Shows(a, "Sunder") and Shows(a, "50%") and Shows(a, "2x") and not Shows(a, "Shout"), "debuffs")
+    PointAtAll()
+    Choose(a, "Uptime on players")
+    world.Run(1)
+    assert(Shows(a, "Shout") and Shows(a, "their own") and not Shows(a, "Sunder"), "buffs")
+    Choose(a, "Damage")
+    world.Run(1)
+    assert(not Shows(a, "Shout") and Shows(a, "6000"), "back to a list")
+
+    -- The paste window
+    list[2].log = nil
+    Click(a, "Add log data")
+    Click(a, "Add")
+    assert(Shows(a, "Nothing was pasted yet"), "empty")
+    local paste
+    for _, frame in ipairs(a.frames) do
+        if frame._kind == "EditBox" and frame._parent._kind == "ScrollFrame" and frame:IsVisible() then paste = frame end
+    end
+    local function Paste(pasted)
+        for index = 1, #pasted do paste._scripts.OnChar(paste, pasted:sub(index, index)) end
+        world.Run(1)
+    end
+    Paste("x")
+    assert(paste:IsVisible(), "typing isn't pasting")
+    Paste(("x"):rep(100))
+    assert(Shows(a, "isn't text from the log viewer") and paste:IsVisible(), "something else")
+    Paste(text)
+    assert(list[2].log and not paste:IsVisible(), "added as soon as it's pasted")
+    list[2].log = nil
+    Click(a, "Add log data")
+    paste:SetText(text) -- if the game doesn't tell letter by letter
+    Click(a, "Add")
+    assert(list[2].log and not paste:IsVisible(), "with the button")
+end)
+
+Test("a dropdown's list closes when it should", function()
+    local world = wow.NewWorld()
+    local a = world.Join("Anna Stone")
+    world.Run(20)
+    a.env.SlashCmdList.GUILDMANAGER("")
+    a.ns.OpenLogging("all")
+    world.Run(1)
+    local dropdown
+    for _, frame in ipairs(a.frames) do
+        if frame.options and frame:IsVisible() and frame.options[1].name == "Everything" then dropdown = frame end
+    end
+    local function Press() dropdown._scripts.OnClick(dropdown) end
+    Press()
+    assert(Shows(a, "Open world"), "open")
+    Press()
+    assert(not Shows(a, "Open world"), "a second click closes it")
+    Press()
+    dropdown._mouseOver = true
+    a.Fire("GLOBAL_MOUSE_DOWN", "LeftButton")
+    assert(Shows(a, "Open world"), "pressing its own button leaves that to the click")
+    dropdown._mouseOver = false
+    a.Fire("GLOBAL_MOUSE_DOWN", "LeftButton")
+    assert(not Shows(a, "Open world"), "a click elsewhere")
+    Choose(a, "Raids")
+    Equal(dropdown.value .. dropdown.label:GetText(), "raidRaids", "chosen and shown")
+    -- The game's own menus must stay untouched, or it blocks marking and promoting players.
+    for _, frame in ipairs(a.frames) do assert(frame._kind ~= "DropdownButton", "the game's dropdown is used") end
+end)
+
+Test("the Info tab shows how things stand", function()
+    local world = wow.NewWorld()
+    local a = world.Join("Anna Stone", { rank = 3 })
+    local lone = world.Join("Bert Hill", { guild = false })
+    world.Run(20)
+    a.env.SlashCmdList.GUILDMANAGER("")
+    Click(a, "Info")
+    world.Run(1)
+    for _, text in ipairs({ "Version 1.2.3", "Anna Stone", "Test Guild, Member", "Not finished", "Requests, Sell items",
+        "0 planned raids, 0 market listings", "0 fights, 0 with log data", "Off", "/gman controls" }) do
+        assert(Shows(a, text), text)
+    end
+    assert(not Shows(a, "Create raids"), "not allowed")
+    assert(not Shows(a, "Log helper"), "only if there is one")
+    lone.env.SlashCmdList.GUILDMANAGER("")
+    Click(lone, "Info")
+    world.Run(1)
+    assert(Shows(lone, "Version 1.2.3") and Shows(lone, "Only the Logging tab works") and not Shows(lone, "You may"), "no guild")
+end)
+
+Test("the log helper's data is read at login", function()
+    local world = wow.NewWorld()
+    local fight = { e = 21, n = "Boss", z = "Scholomance", at = world.now, l = 60, p = {}, d = true, run = 1 }
+    local text = LogText(('{"v":1,"f":[{"e":21,"at":%d,"l":60,"s":60,"d":[5],"t":[],"h":[],"p":[],"a":[],"u":[]}]}'):format(world.now))
+    local a = world.Join("Anna Stone", { db = { fights = { fight } }, logData = { text } })
+    Equal(fight.log.d[1], 5, "added")
+    Equal(a.api.GuildManagerLogData, nil, "not kept twice")
+    assert(table.concat(a.prints, "\n"):find("Added timelines and uptimes to 1 boss fight", 1, true), "says so")
+    local again = world.Join("Bert Hill", { db = a.api.GuildManagerDB, logData = { text } })
+    assert(not table.concat(again.prints, "\n"):find("Added timelines", 1, true), "only once")
 end)
 
 Test("someone without a guild gets a message, not an error", function()

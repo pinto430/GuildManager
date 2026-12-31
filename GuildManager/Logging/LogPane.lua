@@ -29,15 +29,6 @@ local function RunResult(run)
     return run.wipes > 0 and text .. ", " .. ns.Count(run.wipes, "wipe") or text
 end
 
-local function CreateCheckbox(parent, text, key)
-    local box = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
-    box:SetSize(24, 24)
-    local label = UI.Label(box, text, "GameFontHighlightSmall")
-    label:SetPoint("LEFT", box, "RIGHT", 2, 0)
-    box:SetScript("OnClick", function(self) ns.SetSetting(key, self:GetChecked() and true or false) end)
-    return box
-end
-
 -- Changes one of the game's own options for the player.
 local function TurnOn(cvar)
     C_CVar.SetCVar(cvar, "1")
@@ -54,15 +45,29 @@ local function CreateControls(pane)
     controls.toggle:SetPoint("TOPLEFT", 10, -8)
     local small = UI.Button(controls, "Control Panel", 110, ns.ToggleLogControls)
     small:SetPoint("TOPRIGHT", -10, -8)
+    local add = UI.Button(pane, "Add log data", 90, function()
+        UI.AskPaste("Add log data", "Click in the box and press Ctrl+V. It is added at once.", "Add", function(text)
+            local added, known, unmatched = ns.LogData.Add(text)
+            if text == "" then return "Nothing was pasted yet. Copy it in the log viewer first." end
+            if not added then return "That isn't text from the log viewer's Copy for addon, or it's incomplete." end
+            ns.Print(ns.LogData.Summary(added, known, unmatched))
+        end)
+    end)
+    add:SetPoint("TOPLEFT", 182, -88)
+    UI.Tooltip(add, function()
+        GameTooltip:SetText("Add log data")
+        GameTooltip:AddLine("Adds timelines and uptimes of boss fights. Open the combat log in the log viewer, press "
+            .. "Copy for addon, and paste the text here.", 1, 1, 1, true)
+    end)
     controls.status = UI.Label(controls, "", "GameFontHighlight")
     controls.status:SetPoint("LEFT", controls.toggle, "RIGHT", 10, 0)
-    controls.raids = CreateCheckbox(controls, "Record raids automatically", "recordCombatLog")
+    controls.raids = UI.SettingBox(controls, "Record raids automatically", "recordCombatLog")
     controls.raids:SetPoint("TOPLEFT", 8, -34)
-    controls.dungeons = CreateCheckbox(controls, "Record dungeons automatically", "recordDungeonLog")
+    controls.dungeons = UI.SettingBox(controls, "Record dungeons automatically", "recordDungeonLog")
     controls.dungeons:SetPoint("TOPLEFT", 200, -34)
-    controls.stats = CreateCheckbox(controls, "Keep stats of fights", "recordFights")
+    controls.stats = UI.SettingBox(controls, "Keep stats of fights", "recordFights")
     controls.stats:SetPoint("TOPLEFT", 412, -34)
-    controls.world = CreateCheckbox(controls, "Also in the open world", "recordWorldFights")
+    controls.world = UI.SettingBox(controls, "Also in the open world", "recordWorldFights")
     controls.world:SetPoint("TOPLEFT", 574, -34)
     UI.Tooltip(controls.world, function()
         GameTooltip:SetText("Also in the open world")
@@ -141,7 +146,7 @@ local function UpdateFightRow(pane)
         if fight then
             row.title:SetText(fight.n)
             row.result:SetText(not fight.e and Length(fight.l) or Result(fight) .. " " .. Length(fight.l))
-            row.info:SetText(date("%H:%M", fight.at))
+            row.info:SetText(date("%H:%M", fight.at) .. (fight.log and ", with log data" or ""))
         else
             row.title:SetText((item.isOpen and "-  " or "+  ") .. run.z)
             row.result:SetText("")
@@ -237,6 +242,11 @@ local VIEWS = {
         names = { "", "Player", "Time", "Killed by", "", "" },
         rows = Fights.Deaths, tooltip = ShowDeathTooltip, empty = "Nobody died.",
     },
+    -- Drawn by LogChart instead of listed.
+    timeline = { isChart = true, note = "Point at the chart for the numbers of a moment." },
+    power = { isChart = true, note = "Point at the chart for the numbers of a moment." },
+    enemies = { isChart = true, note = "Orange: debuffs. Blue: buffs. Behind them, the time up and how often gained." },
+    players = { isChart = true, note = "Orange: debuffs. Blue: buffs. Behind them, the time up and how often gained." },
 }
 
 local function CreateMenu()
@@ -246,6 +256,11 @@ local function CreateMenu()
     table.insert(options, { key = "targets", name = "Damage by target" })
     table.insert(options, { key = "hurt", name = "What hurt us" })
     table.insert(options, { key = "deaths", name = "Causes of death" })
+    table.insert(options, { title = "From the combat log" })
+    table.insert(options, { key = "timeline", name = "Timeline: health" })
+    table.insert(options, { key = "power", name = "Timeline: mana" })
+    table.insert(options, { key = "enemies", name = "Uptime on enemies" })
+    table.insert(options, { key = "players", name = "Uptime on players" })
     return options
 end
 
@@ -321,6 +336,10 @@ local function CreateDetail(parent, pane)
     end, UpdateRow)
     detail.list:SetPoint("TOPLEFT", 4, -4)
     detail.list:SetPoint("BOTTOMRIGHT", -4, 4)
+    detail.chart = ns.CreateLogChart(detail)
+    detail.chart:SetPoint("TOPLEFT", 10, -62)
+    detail.chart:SetPoint("BOTTOMRIGHT", body, "BOTTOMRIGHT", -4, 4)
+    detail.chart:SetFrameLevel(body:GetFrameLevel() + 2)
     detail.note = UI.Label(detail, "", "GameFontDisableSmall")
     detail.note:SetPoint("BOTTOMLEFT", 10, 6)
     detail.note:SetPoint("BOTTOMRIGHT", -10, 6)
@@ -354,6 +373,15 @@ local function CreateDetail(parent, pane)
         self.info:SetText(("%s in %s, %s damage per second, %s"):format(fight.isWhole and RunResult(run)
             or fight.tr and "All trash" or fight.o and "Your own stats" or Result(fight), Length(fight.l),
             Number(Fights.PerSecond(fight, Fights.Total(fight, "d"))), deaths))
+        local isChart = view and view.isChart or false
+        self.header:SetShown(not isChart)
+        self.list:SetShown(not isChart)
+        self.chart:SetShown(isChart)
+        if isChart then
+            self.chart:ShowFight(fight, pane.metric.value)
+            self.note:SetText(fight.log and view.note or "")
+            return
+        end
         if view then
             self:ShowView(fight, view)
         else

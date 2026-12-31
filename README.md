@@ -101,6 +101,9 @@ the game yet. See [First test in game](#first-test-in-game).
 - The game keeps adding to one combat log file, also after you stop and start or press New. It writes the last events
   late, so close the game before uploading the file.
 - A combat log you started yourself runs until you stop it. Only one person needs to record.
+- Timelines and uptimes need the combat log: open it in the log viewer (see Development), press Copy for addon, and paste
+  the text with Add log data in the Logging tab. They are added to boss fights you have stats of, and kept for the
+  latest 60.
 - Addons can't read the combat log. Stats come from the game's own damage meter (Options > Advanced Options), which
   hides its numbers during combat, so a fight appears a few seconds after it. The last 150 each of raids, dungeons and the open world are kept, on your
   computer only. "Of best" compares within your own records. It isn't a Warcraft Logs percentile.
@@ -151,8 +154,8 @@ lua5.1 tests/run.lua
 GitHub runs both on every push to `main` and every pull request.
 
 **Log viewer:** open `tools/log-viewer/index.html` in a browser and choose a `WoWCombatLog` file. It is read on your
-computer only. It was checked against a log from the open world, not yet one with
-bosses. It splits the file at each start of a recording, and hides players outside your group unless you tick a box. Opening `test.html` runs its tests.
+computer only. Each fight can be seen as totals per player, as a timeline (damage, healing, health, mana and enemy
+abilities), or by how long buffs and debuffs were up. It was checked against a log of a dungeon, not yet one of a raid. It splits the file at each start of a recording, and hides players outside your group unless you tick a box. Opening `test.html` runs its tests. Copy for addon makes the text that `Logging/LogData.lua` reads; `export.js` explains it.
 
 **To release:** update the version in the `.toc` and [CHANGELOG.md](CHANGELOG.md), commit,
 then push a matching tag such as `v0.1.0`. GitHub builds the zip and creates the release.
