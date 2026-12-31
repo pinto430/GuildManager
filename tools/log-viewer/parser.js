@@ -1,7 +1,8 @@
 // Reads the game's combat log (WoWCombatLog-*.txt) and adds it up per fight. No page code in here.
 //
-// NOT YET CHECKED AGAINST A REAL FOREVER LOG. LAYOUT holds everything assumed about the format, from
-// https://warcraft.wiki.gg/wiki/COMBAT_LOG_EVENT. Compare it with the page's Format check first.
+// LAYOUT was checked against a log of Forever 1.60.1 (log version 22) from the open world. That one had no
+// bosses, pets, interrupts, dispels or deaths of players, so those still follow
+// https://warcraft.wiki.gg/wiki/COMBAT_LOG_EVENT. The page's Format check shows what a file looks like.
 "use strict";
 
 const LAYOUT = {
@@ -12,22 +13,29 @@ const LAYOUT = {
     // Then these, depending on how the event's name starts:
     prefixes: [
         ["SWING_", []],
-        ["ENVIRONMENTAL_", ["environment"]],
+        ["ENVIRONMENTAL_", []], // its cause, such as Falling, follows the advanced fields
         ["RANGE_", ["spellId", "spellName", "spellSchool"]],
         ["SPELL_", ["spellId", "spellName", "spellSchool"]],
         ["DAMAGE_", ["spellId", "spellName", "spellSchool"]],
     ],
     // Then, with Advanced Combat Logging, this many fields about one of the units:
-    advancedCount: 17,
+    // health, highest health, attack power, spell power, armor, absorb, two unknown, power type, power,
+    // highest power, power cost, x, y, map, facing, level.
+    advancedCount: 19,
     advanced: { unitGUID: 0, ownerGUID: 1 },
     // Then these, depending on how the event's name ends. The file has a second amount, before
-    // modifiers, that the addon version of the event lacks.
+    // modifiers, that the addon version of the event lacks. The amount includes overkill, which is -1 for none.
     damage: { amount: 0, overkill: 2 },
     heal: { amount: 0, overhealing: 2 },
 };
 
 const NO_GUID = "0000000000000000";
 const isPlayer = (guid) => guid !== undefined && guid.startsWith("Player-");
+const IN_GROUP = 0x7;          // of a unit's flags: the player's own, in the party, or in the raid
+const LONGEST_PAUSE = 10000;   // milliseconds without damage or healing that still count as combat
+
+// "Anna-Stone-PvP-US" without the realm
+const cleanName = (name) => name.replace(/-[^-]+-[A-Z]{2}$/, "").replace(/-/g, " ");
 
 // Splits at commas, except inside quotes, brackets and parentheses.
 function splitFields(text) {
@@ -77,6 +85,7 @@ function describe(entry) {
         data.ownerGUID = entry.fields[index + LAYOUT.advanced.ownerGUID];
         index += LAYOUT.advancedCount;
     }
+    if (entry.event === "ENVIRONMENTAL_DAMAGE") data.environment = entry.fields[index++];
     data.rest = entry.fields.slice(index);
     return data;
 }
@@ -101,8 +110,11 @@ class LogReader {
         this.events = new Map();   // name -> { count, sizes: Set of field counts, sample }
         this.names = new Map();    // GUID -> name
         this.owners = new Map();   // pet GUID -> owner GUID
+        this.group = new Set();    // GUIDs of players who were in the group at some time
         this.fights = [];
         this.zone = "";
+        this.recording = 0;        // how often recording was started so far
+        this.starts = [];          // times of starts whose events haven't come yet
         this.boss = null;          // the encounter going on
         this.other = null;         // everything between encounters in the current zone
     }
@@ -118,6 +130,13 @@ class LogReader {
             return;
         }
         this.note(entry, line);
+        // The game writes the header of a recording at once, but events in batches. So a header can
+        // stand before events that are older.
+        while (entry.event !== "COMBAT_LOG_VERSION" && this.starts.length && entry.time >= this.starts[0]) {
+            this.starts.shift();
+            this.recording++;
+            this.other = null;
+        }
         const handler = LogReader.handlers[entry.event];
         if (handler) handler.call(this, entry);
         else this.combat(entry);
@@ -132,7 +151,10 @@ class LogReader {
     }
 
     newFight(name, time, isBoss) {
-        const fight = { name, zone: this.zone, start: time, end: time, isBoss, isKill: null, players: new Map() };
+        const fight = {
+            name, zone: this.zone, recording: this.recording, start: time, end: time, active: 0, isBoss, isKill: null,
+            players: new Map(),
+        };
         this.fights.push(fight);
         return fight;
     }
@@ -140,8 +162,15 @@ class LogReader {
     // The fight an event belongs to.
     fightAt(time) {
         const fight = this.boss || (this.other = this.other || this.newFight("Outside boss fights", time, false));
+        const pause = time - fight.end;
+        if (pause > 0 && pause <= LONGEST_PAUSE) fight.active += pause;
         fight.end = time;
         return fight;
+    }
+
+    // How long a fight took. Between bosses, only the time in combat.
+    static seconds(fight) {
+        return (fight.isBoss ? fight.end - fight.start : fight.active) / 1000;
     }
 
     // Follows a pet to its player. undefined for anything else.
@@ -173,8 +202,8 @@ class LogReader {
             if (event === "UNIT_DIED") this.died(entry);
             return;
         }
-        if (isPlayer(data.sourceGUID)) this.names.set(data.sourceGUID, data.sourceName);
-        if (isPlayer(data.destGUID)) this.names.set(data.destGUID, data.destName);
+        this.meet(data.sourceGUID, data.sourceName, data.sourceFlags);
+        this.meet(data.destGUID, data.destName, data.destFlags);
         if (data.ownerGUID && data.ownerGUID !== NO_GUID) this.owners.set(data.unitGUID, data.ownerGUID);
 
         const spell = data.spellName || (event.startsWith("SWING_") ? "Melee" : data.environment);
@@ -182,7 +211,7 @@ class LogReader {
             this.owners.set(data.destGUID, data.sourceGUID);
         } else if (event.endsWith("_DAMAGE") || event === "DAMAGE_SPLIT" || event === "DAMAGE_SHIELD") {
             // SWING_DAMAGE_LANDED repeats SWING_DAMAGE, so it isn't counted.
-            const amount = Number(data.rest[LAYOUT.damage.amount]);
+            const amount = data.rest[LAYOUT.damage.amount] - Math.max(0, data.rest[LAYOUT.damage.overkill] || 0);
             if (!this.playerOf(data.destGUID)) this.count(time, data.sourceGUID, "damage", amount, spell);
             if (isPlayer(data.destGUID)) this.count(time, data.destGUID, "taken", amount, spell);
         } else if (event.endsWith("_HEAL")) {
@@ -196,18 +225,31 @@ class LogReader {
         // TO DO with a real log: absorbs (SPELL_ABSORBED), auras, casts, and what killed someone.
     }
 
+    // Remembers a player.
+    meet(guid, name, flags) {
+        if (!isPlayer(guid)) return;
+        this.names.set(guid, cleanName(name));
+        if (Number(flags) & IN_GROUP) this.group.add(guid);
+    }
+
     died(entry) {
-        const guid = entry.fields[LAYOUT.base.indexOf("destGUID")];
+        const [guid, name, flags] = ["destGUID", "destName", "destFlags"].map((key) => entry.fields[LAYOUT.base.indexOf(key)]);
         if (isPlayer(guid)) {
-            this.names.set(guid, entry.fields[LAYOUT.base.indexOf("destName")]);
+            this.meet(guid, name, flags);
             this.count(entry.time, guid, "deaths", 1);
         }
     }
 
+    // The players of a fight. The log also has strangers nearby, who count only if wanted.
+    playersIn(fight, withStrangers) {
+        return [...fight.players.values()].filter((player) => withStrangers || this.group.has(player.guid));
+    }
+
     // Rows for a table, highest first: { name, amount, rate, share, spells: [[name, amount]] }.
-    static table(reader, fight, metric) {
-        const seconds = Math.max(1, (fight.end - fight.start) / 1000);
-        const rows = [...fight.players.values()].filter((player) => player.totals[metric] > 0).map((player) => ({
+    static table(reader, fight, metric, withStrangers) {
+        const seconds = Math.max(1, LogReader.seconds(fight));
+        const players = reader.playersIn(fight, withStrangers).filter((player) => player.totals[metric] > 0);
+        const rows = players.map((player) => ({
             name: reader.names.get(player.guid) || player.guid,
             amount: player.totals[metric],
             rate: player.totals[metric] / seconds,
@@ -241,7 +283,10 @@ class LogReader {
 }
 
 LogReader.handlers = {
-    COMBAT_LOG_VERSION(entry) { this.header = entry.fields.join(", "); },
+    COMBAT_LOG_VERSION(entry) {
+        this.header = entry.fields.join(", ");
+        this.starts.push(entry.time);
+    },
     ZONE_CHANGE(entry) {
         if (entry.fields[1] !== this.zone) this.other = null;
         this.zone = entry.fields[1];

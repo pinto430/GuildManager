@@ -13,28 +13,30 @@ function make(tag, text, className) {
 }
 
 const number = (value) => Math.round(value).toLocaleString();
+const withStrangers = () => $("strangers").checked;
+const isListed = (fight) => fight.isBoss || log.playersIn(fight, withStrangers()).length > 0;
 const percent = (value) => (value * 100).toFixed(1) + "%";
 
 function length(fight) {
-    const seconds = Math.round((fight.end - fight.start) / 1000);
+    const seconds = Math.round(LogReader.seconds(fight));
     return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
 }
 
 function showFights() {
-    const items = log.fights.filter((fight) => fight.isBoss || fight.players.size > 0).map((fight) => {
+    const items = log.fights.filter(isListed).map((fight) => {
         const button = make("button", undefined, "fight" + (fight === selected ? " selected" : ""));
         const result = fight.isKill === null ? "" : fight.isKill ? "Kill" : "Wipe";
         button.append(make("strong", fight.name), make("span", result, result.toLowerCase()),
-            make("small", [fight.zone, new Date(fight.start).toLocaleString(), length(fight)].filter(Boolean).join(", ")));
+            make("small", [fight.zone, log.recording > 1 && "recording " + fight.recording, new Date(fight.start).toLocaleString(), length(fight)].filter(Boolean).join(", ")));
         button.addEventListener("click", () => { selected = fight; refresh(); });
         return button;
     });
-    $("fights").replaceChildren(...(items.length ? items : [make("p", "No fights were found in this file.")]));
+    $("fights").replaceChildren(...(items.length ? items : [make("p", "No fights of your group were found in this file.")]));
 }
 
 function showTable() {
     const metric = METRICS.find((entry) => entry.key === $("metric").value);
-    const rows = selected ? LogReader.table(log, selected, metric.key) : [];
+    const rows = selected ? LogReader.table(log, selected, metric.key, withStrangers()) : [];
     $("title").textContent = selected ? `${selected.name} (${length(selected)})` : "";
     const head = make("tr");
     for (const name of ["Player", metric.name, metric.isRate ? "Per second" : "", "Share"]) head.append(make("th", name));
@@ -56,6 +58,7 @@ function showTable() {
 }
 
 function refresh() {
+    if (!selected || !isListed(selected)) selected = log.fights.find((fight) => fight.isBoss) || log.fights.find(isListed) || null;
     showFights();
     showTable();
 }
@@ -71,7 +74,7 @@ async function open(file) {
         return;
     }
     log = reader;
-    selected = log.fights.find((fight) => fight.isBoss) || log.fights[0] || null;
+    selected = null;
     $("status").textContent = `${file.name}: ${number(log.lines)} lines`
         + (log.unreadCount ? `, ${number(log.unreadCount)} couldn't be read. See Format check.` : ".");
     $("format").textContent = log.formatReport();
@@ -81,6 +84,7 @@ async function open(file) {
 
 for (const metric of METRICS) $("metric").append(new Option(metric.name, metric.key));
 $("metric").addEventListener("change", showTable);
+$("strangers").addEventListener("change", refresh);
 $("file").addEventListener("change", (event) => { if (event.target.files[0]) open(event.target.files[0]); });
 $("example").addEventListener("click", () => open(new File([SAMPLE], "Example")));
 document.addEventListener("dragover", (event) => event.preventDefault());

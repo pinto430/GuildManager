@@ -19,24 +19,30 @@ function equal(actual, expected, name) {
         equal(new Date(parseLine('4/9 05:05:01.824  X,1', 2026).time).getFullYear(), 2026, "line without a year");
         equal(parseLine("not a log"), null, "other text");
         const reader = await readLog(new Blob([SAMPLE + "garbage"]), new LogReader(2026), () => {});
-        equal([reader.lines, reader.unreadCount], [15, 1], "lines");
-        equal(reader.fights.map((fight) => [fight.name, fight.zone, fight.isKill]), [["Outside boss fights", "Scholomance", null],
-            ["Kirtonos, the Herald", "Scholomance", true]], "fights");
+        equal([reader.lines, reader.unreadCount], [22, 1], "lines");
+        equal(reader.fights.map((fight) => [fight.name, fight.zone, fight.isKill, fight.recording]),
+            [["Outside boss fights", "Scholomance", null, 1], ["Kirtonos, the Herald", "Scholomance", true, 1],
+                ["Outside boss fights", "Scholomance", null, 1], ["Outside boss fights", "Scholomance", null, 2]], "fights");
+        equal([reader.playersIn(reader.fights[2]).length, reader.playersIn(reader.fights[2], true).length], [0, 1], "strangers");
+        const solo = LogReader.table(reader, reader.fights[3], "damage");
+        equal([solo.length, solo[0].amount, solo[0].rate], [1, 400, 100], "only the time in combat");
+        equal([cleanName("Anna-Stone-PvP-US"), cleanName("Anna-PvP-US")], ["Anna Stone", "Anna"], "names without realms");
         const boss = reader.fights[1];
         const amounts = (metric) => LogReader.table(reader, boss, metric).map((row) => [row.name, row.amount]);
-        equal(amounts("damage"), [["Anna Stone", 7000], ["Bert Hill", 5000]], "damage, with the pet and without repeats");
+        equal(amounts("damage"), [["Anna Stone", 7000], ["Bert Hill", 5000]], "damage, with the pet, without repeats and overkill");
         equal(LogReader.table(reader, boss, "damage")[0].rate, 350, "per second");
         equal(LogReader.table(reader, boss, "damage")[0].spells, [["Fireball", 7000]], "spells");
         equal(amounts("healing"), [["Bert Hill", 500]], "healing without overhealing");
-        equal(amounts("taken"), [["Anna Stone", 700]], "damage taken");
+        equal(amounts("taken"), [["Anna Stone", 950]], "damage taken");
+        equal(LogReader.table(reader, boss, "taken")[0].spells, [["Melee", 700], ["Falling", 250]], "falling");
         equal([amounts("deaths"), amounts("interrupts"), amounts("dispels")], [[["Anna Stone", 1]], [["Bert Hill", 1]], []], "counts");
         const report = reader.formatReport();
         equal([report.includes("Anna"), report.includes("Player-1-0A"), report.includes("SPELL_HEAL: 1")], [false, false, true],
             "the format check hides players");
         // Pieces that split lines and letters
-        const text = SAMPLE.replaceAll("Anna Stone", "Ännä Störm").repeat(9000);
+        const text = SAMPLE.replaceAll("Anna-Stone", "Ännä-Störm").repeat(9000);
         const big = await readLog(new Blob([text]), new LogReader(2026), () => {});
-        equal([big.lines, big.unreadCount, big.names.get("Player-1-0A")], [14 * 9000, 0, "Ännä Störm"], "a large file");
+        equal([big.lines, big.unreadCount, big.names.get("Player-1-0A")], [21 * 9000, 0, "Ännä Störm"], "a large file");
     } catch (error) {
         out.push("FAIL  " + error.stack);
     }

@@ -38,7 +38,7 @@ pre { overflow: auto; max-height: 400px; padding: 10px; border: 1px solid var(--
 </head>
 <body>
 <h1>Combat log viewer</h1>
-<p class="quiet">An early version, not yet checked against a real log from Forever. The file is read on this computer and isn't sent anywhere.</p>
+<p class="quiet">An early version, not yet checked against a real log of a raid or dungeon. The file is read on this computer and isn't sent anywhere.</p>
 <div class="open">
     <label>Choose a log, or drop it on this page: <input type="file" id="file" accept=".txt"></label>
     <button id="example">Show an example</button>
@@ -48,10 +48,10 @@ pre { overflow: auto; max-height: 400px; padding: 10px; border: 1px solid var(--
 <div id="results" hidden>
     <div id="fights"></div>
     <div>
-        <div class="bar"><h2 id="title"></h2><label>Show <select id="metric"></select></label></div>
+        <div class="bar"><h2 id="title"></h2><label><input type="checkbox" id="strangers"> Include players outside your group</label><label>Show <select id="metric"></select></label></div>
         <table><thead id="head"></thead><tbody id="rows"></tbody></table>
         <p id="nothing" class="quiet">Nobody has any in this fight.</p>
-        <p class="quiet">Click a name for their spells. Absorbs aren't counted yet.</p>
+        <p class="quiet">Click a name for their spells. Damage leaves out overkill. Between bosses, only the time in combat counts, and strangers nearby are part of that. Absorbs aren't counted yet.</p>
     </div>
     <details class="check"><summary>Format check</summary>
         <p class="quiet">What this file's lines look like, with one example of each kind. Player names are replaced. Names of pets may remain.</p>
