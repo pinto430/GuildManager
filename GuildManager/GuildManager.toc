@@ -33,6 +33,7 @@ Raids\RaidForm.lua
 Raids\ProfilePane.lua
 Raids\RaidWeek.lua
 Raids\HistoryPane.lua
+Logging\LogControls.lua
 Logging\LogPane.lua
 Raids\RaidPane.lua
 Market\QuestPane.lua

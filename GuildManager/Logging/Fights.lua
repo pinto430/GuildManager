@@ -1,4 +1,5 @@
--- Stats of fights in raids and dungeons: who did how much, for comparing pulls and runs.
+-- Stats of fights in raids and dungeons: who did how much, for comparing pulls and runs. If the player
+-- wants, also their own stats of fights in the open world.
 --
 -- Addons can't see combat events. The game's own damage meter counts them, and lets addons
 -- read the totals once combat is over. They are copied then, because the meter forgets them.
@@ -8,7 +9,7 @@ local _, ns = ...
 local Fights = {}
 ns.Fights = Fights
 
-local MAX_FIGHTS = 150 -- of raids, and again of dungeons
+local MAX_FIGHTS = 150 -- of raids, again of dungeons, and again of the open world
 local MAX_SPELLS = 5 -- per player and kind of number
 local MAX_LISTED = 20 -- spells that hurt the group, and enemies, per fight
 local MAX_ATTACKERS = 5 -- per enemy
@@ -19,7 +20,8 @@ local GIVE_UP_MISSING = 30 -- the meter has no such fight
 local GIVE_UP = 15 * 60 -- its numbers stay hidden
 local QUIET_TIME = 4 -- a trash fight is over once the meter hasn't changed it for this long
 -- A fight this long after the last one in the same place starts a new run.
-local RUN_GAP = { raid = 6 * 60 * 60, party = 2 * 60 * 60 }
+local RUN_GAP = { raid = 6 * 60 * 60, party = 2 * 60 * 60, world = 60 * 60 }
+local WORLD = { type = "world", map = 0, name = "Open world", difficulty = 0, difficultyName = "" }
 
 -- What can be compared. meter is the name of the game's list. isRate is also what has spells.
 Fights.METRICS = {
@@ -39,7 +41,8 @@ local AnySecret = ns.AnySecret
 
 -- Saved fights, oldest first:
 --   { e encounter ID, n boss, z place, at time it ended, k true for a kill, l length in seconds,
---     d true for a dungeon, v and vn number and name of the difficulty, run number of the run,
+--     d true for a dungeon, o true for the open world, v and vn number and name of the difficulty,
+--     run number of the run,
 --     p players { n name, c class, one number per metric key,
 --       ds, hs, as, ts, os top spells of the metric before the s, as "spell ID:amount ..." },
 --     w spells that hurt the group { i spell ID, a amount, u enemy or "" for several, o true if avoidable },
@@ -48,6 +51,7 @@ local AnySecret = ns.AnySecret
 --       h last hits, the deadly one first { n spell, u enemy, a amount, b seconds before death, l health in % } } }
 -- p is empty if the meter had no numbers, and w, g and y are nil. All fights of a run without a boss are
 -- added up in one with tr = true, which has no top spells, top attackers or times of death.
+-- Those of the open world have no e and k, are named after the enemy, and p is only the player.
 -- The first 0.6.0 saved only raid bosses, without d, v, vn and run.
 local function Saved()
     ns.db.fights = ns.db.fights or {}
@@ -63,8 +67,13 @@ function Fights.List()
     return list
 end
 
--- Fights grouped by run, newest first: { id, z, d, vn, at, fights, kills, wipes }. Fights are in the
--- order they happened, with trash last. filter: "all", "raid" or "dungeon".
+-- "raid", "dungeon" or "world"
+local function Kind(fight)
+    return fight.o and "world" or fight.d and "dungeon" or "raid"
+end
+
+-- Fights grouped by run, newest first: { id, z, d, o, vn, at, fights, kills, wipes }. Fights are in the
+-- order they happened, with trash last. filter: "all", "raid", "dungeon" or "world".
 function Fights.Runs(filter)
     local runs, byId, last = {}, {}, nil
     for _, fight in ipairs(Saved()) do
@@ -75,13 +84,16 @@ function Fights.Runs(filter)
         end
         local run = byId[id]
         if not run then
-            run = { id = id, z = fight.z, d = fight.d, vn = fight.vn, at = 0, fights = {}, kills = 0, wipes = 0 }
+            run = {
+                id = id, z = fight.z, d = fight.d, o = fight.o, vn = fight.vn, at = 0,
+                fights = {}, kills = 0, wipes = 0,
+            }
             byId[id] = run
-            if filter == "all" or (filter == "dungeon") == (fight.d == true) then table.insert(runs, run) end
+            if filter == "all" or filter == Kind(fight) then table.insert(runs, run) end
         end
         table.insert(run.fights, fight)
         run.at = math.max(run.at, fight.at)
-        if fight.k then run.kills = run.kills + 1 elseif not fight.tr then run.wipes = run.wipes + 1 end
+        if fight.k then run.kills = run.kills + 1 elseif fight.e then run.wipes = run.wipes + 1 end
         if not fight.run then last = run end
     end
     for _, run in ipairs(runs) do
@@ -155,7 +167,10 @@ end
 -- Everything in a run added up, as if it were one fight. Its length is the time in combat.
 -- Its deaths also have f, the fight they were in.
 function Fights.Whole(run)
-    local whole = { n = "Whole run", z = run.z, d = run.d, at = run.at, l = 0, p = {}, y = {}, isWhole = true }
+    local whole = {
+        n = "Whole run", z = run.z, d = run.d, o = run.o, at = run.at,
+        l = 0, p = {}, y = {}, isWhole = true,
+    }
     for _, fight in ipairs(run.fights) do
         whole.l = whole.l + fight.l
         AddPlayers(whole, fight.p)
@@ -358,18 +373,27 @@ local copied = {} -- [meter's session ID] = true once read
 -- The number of the run a fight in this place belongs to. A boss that was already killed means the
 -- group started over.
 local function RunFor(here, encounterID)
-    local run, now = ns.db.fightRun, ns.Now()
-    if not run or run.map ~= here.map or run.difficulty ~= here.difficulty or run.guid ~= UnitGUID("player")
-        or now - run.last > RUN_GAP[here.type] or encounterID and run.killed[encounterID] then
+    local slot = here == WORLD and "worldRun" or "fightRun" -- a fight outside doesn't end a dungeon
+    local run, now = ns.db[slot], ns.Now()
+    if not run or run.isOver or run.map ~= here.map or run.difficulty ~= here.difficulty
+        or run.guid ~= UnitGUID("player") or now - run.last > RUN_GAP[here.type]
+        or encounterID and run.killed[encounterID] then
         -- Never the number of another run, even if both start in the same second.
         run = {
-            id = math.max(now, run and run.id + 1 or 0), map = here.map, difficulty = here.difficulty,
+            id = math.max(now, ns.db.fightRun and ns.db.fightRun.id + 1 or 0,
+                ns.db.worldRun and ns.db.worldRun.id + 1 or 0), map = here.map, difficulty = here.difficulty,
             guid = UnitGUID("player"), killed = {},
         }
-        ns.db.fightRun = run
+        ns.db[slot] = run
     end
     run.last = now
     return run
+end
+
+-- The next fight starts a new run, also in the same place.
+function Fights.StartNewRun()
+    if ns.db.fightRun then ns.db.fightRun.isOver = true end
+    if ns.db.worldRun then ns.db.worldRun.isOver = true end
 end
 
 -- Group members by GUID, because the meter may shorten names.
@@ -500,7 +524,7 @@ local function ReadHits(recapID)
 end
 
 -- Copies a session. Returns nil while the game still hides the numbers, or { p, w, g, y } as in a saved
--- fight and the length of the session.
+-- fight and the length of the session. fight.roster has the group; with fight.isOwn it is only the player.
 local function ReadSession(fight, sessionID)
     local players, byGUID, hurt, deaths, length = {}, {}, {}, {}, nil
     for _, metric in ipairs(Fights.METRICS) do
@@ -513,7 +537,7 @@ local function ReadSession(fight, sessionID)
             if not issecretvalue(guid) and guid then
                 local member = fight.roster[guid]
                 -- Someone who left before the end isn't in the roster. Creatures have no class.
-                if not member and class and class ~= "" and not issecretvalue(source.name) then
+                if not member and not fight.isOwn and class and class ~= "" and not issecretvalue(source.name) then
                     member = { n = ns.CleanText(source.name, 80), c = class }
                 end
                 if member then
@@ -558,12 +582,12 @@ local function ReadSession(fight, sessionID)
     return { p = players, w = Cut(hurt, MAX_LISTED), g = ReadEnemies(sessionID), y = deaths }, length
 end
 
--- Makes room among the raids or the dungeons by dropping the oldest wipe or trash, or the oldest
+-- Makes room among fights of a kind by dropping the oldest wipe or trash, or the oldest
 -- kill if there are none.
-local function Trim(saved, isDungeon)
+local function Trim(saved, kind)
     local count, oldest, oldestKill = 0, nil, nil
     for index, fight in ipairs(saved) do
-        if fight.d == isDungeon then
+        if Kind(fight) == kind then
             count = count + 1
             if fight.k then oldestKill = oldestKill or index else oldest = oldest or index end
         end
@@ -575,7 +599,8 @@ end
 local function NewFight(here, run)
     local difficulty = here.difficultyName
     return {
-        z = here.name, d = here.type == "party" or nil, v = here.difficulty, run = run.id, at = ns.Now(),
+        z = here.name, d = here.type == "party" or nil, o = here == WORLD or nil,
+        v = here.difficulty, run = run.id, at = ns.Now(),
         vn = difficulty ~= "" and difficulty or nil,
     }
 end
@@ -585,7 +610,7 @@ local function Save(fight, read, length)
     result.l = math.max(1, math.floor((length or fight.length or 0) + 0.5))
     result.p, result.w, result.g, result.y = read.p, read.w, read.g, read.y
     table.insert(saved, result)
-    Trim(saved, result.d)
+    Trim(saved, Kind(result))
     ns.Fire("changed")
 end
 
@@ -609,19 +634,29 @@ local function SaveTrash(entry, read, length)
         table.insert(sum.y, death)
     end
     Cut(sum.y, Fights.MAX_DEATHS)
-    Trim(saved, sum.d)
+    Trim(saved, Kind(sum))
     ns.Fire("changed")
+end
+
+-- A fight in the open world, named after the enemies that took the most damage.
+local function SaveWorld(entry, read, length)
+    local result, enemies = NewFight(entry.here, entry.run), read.g or {}
+    result.n = enemies[1] and enemies[1].n or "Combat"
+    if enemies[2] then result.n = ("%s and %d more"):format(result.n, #enemies - 1) end
+    Save({ result = result }, read, length)
 end
 
 local function ReadTrash()
     local roster = Roster()
+    local own = { [UnitGUID("player")] = roster[UnitGUID("player")] }
     for id, entry in pairs(trash) do
         if GetTime() - entry.updatedAt >= QUIET_TIME then
             entry.triedAt = entry.triedAt or GetTime()
-            local read, length = ReadSession({ roster = roster }, id)
+            local isWorld = entry.here == WORLD
+            local read, length = ReadSession({ roster = isWorld and own or roster, isOwn = isWorld }, id)
             if read or GetTime() - entry.triedAt > GIVE_UP then
                 trash[id], copied[id] = nil, true
-                if read and read.p[1] then SaveTrash(entry, read, length) end
+                if read and read.p[1] then (isWorld and SaveWorld or SaveTrash)(entry, read, length) end
             end
         end
     end
@@ -674,6 +709,8 @@ function handlers.DAMAGE_METER_COMBAT_SESSION_UPDATED(_, sessionID)
         if fight.session == sessionID then return end
     end
     local here = ns.InstanceHere()
+    -- Battlegrounds are neither.
+    if here == nil and ns.db.recordWorldFights and select(2, GetInstanceInfo()) == "none" then here = WORLD end
     if not here then return end
     trash[sessionID] = { here = here, run = RunFor(here), updatedAt = GetTime() }
     ns.Soon(RETRY_DELAY, ReadPending)

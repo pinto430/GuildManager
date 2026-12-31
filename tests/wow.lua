@@ -250,7 +250,10 @@ function wow.NewWorld()
                     if client.logCalls == 0 then return nil end
                     client.logCalls = client.logCalls - 1
                 end
-                if state ~= nil then client.logging = state end
+                if state ~= nil then
+                    client.logging = state
+                    if client.hooks and client.hooks.LoggingCombat then client.hooks.LoggingCombat(state) end
+                end
                 return client.logging or false
             end,
             C_CVar = { GetCVarBool = function(name) return client.cvars[name] == "1" end,

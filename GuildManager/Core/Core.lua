@@ -12,6 +12,8 @@ local DEFAULTS = {
     recordCombatLog = false,
     recordDungeonLog = false,
     recordFights = true,
+    recordWorldFights = false,
+    showLogControls = true,
 }
 
 -- Tiny event bus between the data layer and the UI.
@@ -267,6 +269,8 @@ SlashCmdList.GUILDMANAGER = function(message)
         ns.Print(ns.Sync.Now() and "Checking for updates..." or ns.Sync.StatusText())
     elseif command == "log" then
         ns.CombatLog.SetRecording(not ns.CombatLog.IsRecording())
+    elseif command == "controls" then
+        ns.ToggleLogControls()
     elseif command == "status" then
         ns.Print(ns.Sync.StatusText())
     else

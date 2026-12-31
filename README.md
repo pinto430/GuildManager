@@ -26,10 +26,11 @@ the game yet. See [First test in game](#first-test-in-game).
 - **Lockouts:** you are warned before signing up for a raid your character is saved to, and the leader sees
   it too. The calendar has a blue line at the weekly reset.
 - **Logging:** start or stop the game's combat log with one button or /gman log, or record raids, dungeons or both
-  automatically. Below it are your runs of each, with every boss fight, the trash added up, and the whole run:
+  automatically. A small Control Panel you can drag opens while recording, to pause, resume, stop or start a new one.
+  The Logging tab lists your runs of each, with every boss fight, the trash added up, and the whole run:
   damage, healing, absorbs, damage taken, avoidable damage, deaths, interrupts and dispels per player. For bosses
   also their top spells, and how each compares with the best of their class. The same menu has damage by target, which
-  spells hurt the group most, and causes of death with the last hits. Raids has a shortcut to its logs. Works without a guild.
+  spells hurt the group most, and causes of death with the last hits. It can also keep your own stats in the open world. Raids has a shortcut to its logs. Works without a guild.
 - **Combat logs:** each player chooses for themselves whether the game writes its combat log while they raid. Upload the file to [Warcraft Logs](https://www.warcraftlogs.com), then use Add log link under
   Raids > History. Everyone can copy the link there, or export the raid as a table.
 - **Management:** the guild master chooses what each rank can do: create raids, edit raid
@@ -59,6 +60,8 @@ the game yet. See [First test in game](#first-test-in-game).
 | Command | Does |
 |---|---|
 | `/gman` | Open or close the window |
+| `/gman log` | Start or stop the combat log |
+| `/gman controls` | Show or hide the recording Control Panel |
 | `/gman sync` | Check for updates now |
 | `/gman status` | Show the sync status |
 | `/gman setup` | Run the setup again |
@@ -95,13 +98,17 @@ the game yet. See [First test in game](#first-test-in-game).
   checked. A second raid by the same leader that week counts as the same run.
 - Addons can't send files or open web pages, so logs are uploaded by hand and links are copied.
   Warcraft Logs needs Options > Network > Advanced Combat Logging. The addon tells you if it's off.
+- The game keeps adding to one combat log file, also after you stop and start or press New. It writes the last events
+  late, so close the game before uploading the file.
 - A combat log you started yourself runs until you stop it. Only one person needs to record.
 - Addons can't read the combat log. Stats come from the game's own damage meter (Options > Advanced Options), which
-  hides its numbers during combat, so a fight appears a few seconds after it. The last 150 of raids and 150 of dungeons are kept, on your
+  hides its numbers during combat, so a fight appears a few seconds after it. The last 150 each of raids, dungeons and the open world are kept, on your
   computer only. "Of best" compares within your own records. It isn't a Warcraft Logs percentile.
 - Only abilities the game itself marks as avoidable count as avoidable damage. Causes of death are kept for the
   first 10 deaths of each boss fight, and the first 10 to a run's trash.
-- A run ends when a boss you already killed is fought again, or after 2 hours without a fight (6 in raids). Until
+- Stats in the open world are off until you turn them on in the Logging tab, and hold only your own numbers. In a
+  group there, damage by target still counts everyone who hit the enemy. Battlegrounds aren't recorded.
+- A run ends when a boss you already killed is fought again, or after 2 hours without a fight (6 in raids, 1 in the open world). Until
   then, trash of a dungeon you reset and started over counts for the run before.
 - A raid is recorded if at least half the group is in the guild, and someone whose rank can
   record raids is there with the addon. It is shared after that person leaves the raid.
@@ -144,8 +151,8 @@ lua5.1 tests/run.lua
 GitHub runs both on every push to `main` and every pull request.
 
 **Log viewer:** open `tools/log-viewer/index.html` in a browser and choose a `WoWCombatLog` file. It is read on your
-computer only. This is a skeleton: the format is assumed from documentation (`LAYOUT` in `parser.js`) and still has to be
-checked against a real log. Opening `test.html` runs its tests.
+computer only. It was checked against a log from the open world, not yet one with
+bosses. It splits the file at each start of a recording, and hides players outside your group unless you tick a box. Opening `test.html` runs its tests.
 
 **To release:** update the version in the `.toc` and [CHANGELOG.md](CHANGELOG.md), commit,
 then push a matching tag such as `v0.1.0`. GitHub builds the zip and creates the release.

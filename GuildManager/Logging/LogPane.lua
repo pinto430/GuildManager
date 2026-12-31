@@ -1,4 +1,4 @@
--- Logging tab: controls for the combat log, and stats of fights in raids and dungeons.
+-- Logging tab: controls for the combat log, and stats of fights in raids, dungeons and the open world.
 local _, ns = ...
 
 local UI, CombatLog, Fights = ns.UI, ns.CombatLog, ns.Fights
@@ -22,8 +22,9 @@ local function Result(fight)
     return fight.k and ns.Green("Kill") or "|cffff6060Wipe|r"
 end
 
--- "5 kills, 1 wipe"
+-- "5 kills, 1 wipe", or "12 fights" in the open world
 local function RunResult(run)
+    if run.o then return ns.Count(#run.fights, "fight") end
     local text = ns.Count(run.kills, "kill")
     return run.wipes > 0 and text .. ", " .. ns.Count(run.wipes, "wipe") or text
 end
@@ -51,14 +52,23 @@ local function CreateControls(pane)
         CombatLog.SetRecording(not CombatLog.IsRecording())
     end)
     controls.toggle:SetPoint("TOPLEFT", 10, -8)
+    local small = UI.Button(controls, "Control Panel", 110, ns.ToggleLogControls)
+    small:SetPoint("TOPRIGHT", -10, -8)
     controls.status = UI.Label(controls, "", "GameFontHighlight")
     controls.status:SetPoint("LEFT", controls.toggle, "RIGHT", 10, 0)
     controls.raids = CreateCheckbox(controls, "Record raids automatically", "recordCombatLog")
     controls.raids:SetPoint("TOPLEFT", 8, -34)
     controls.dungeons = CreateCheckbox(controls, "Record dungeons automatically", "recordDungeonLog")
-    controls.dungeons:SetPoint("TOPLEFT", 240, -34)
+    controls.dungeons:SetPoint("TOPLEFT", 200, -34)
     controls.stats = CreateCheckbox(controls, "Keep stats of fights", "recordFights")
-    controls.stats:SetPoint("TOPLEFT", 490, -34)
+    controls.stats:SetPoint("TOPLEFT", 412, -34)
+    controls.world = CreateCheckbox(controls, "Also in the open world", "recordWorldFights")
+    controls.world:SetPoint("TOPLEFT", 574, -34)
+    UI.Tooltip(controls.world, function()
+        GameTooltip:SetText("Also in the open world")
+        GameTooltip:AddLine("Keeps your own stats of fights outside of raids and dungeons, such as questing or a "
+            .. "training dummy.", 1, 1, 1, true)
+    end)
     controls.fix = UI.Button(controls, "Turn on", 70, function() TurnOn(controls.cvar) end)
     controls.fix:SetPoint("TOPLEFT", 10, -60)
     controls.warning = UI.Line(controls, "GameFontNormalSmall")
@@ -66,13 +76,17 @@ local function CreateControls(pane)
 
     function controls:Refresh()
         local isRecording, place = CombatLog.IsRecording(), CombatLog.StopsAfter()
-        self.toggle:SetText(isRecording and "Stop recording" or "Start recording")
-        self.status:SetText(not isRecording and ns.Grey("The combat log is off.")
+        local isPaused = CombatLog.State() == "paused"
+        self.toggle:SetText(isRecording and "Stop recording" or isPaused and "Resume recording" or "Start recording")
+        self.status:SetText(isPaused and ns.Yellow("The combat log is paused.")
+            or not isRecording and ns.Grey("The combat log is off.")
             or ns.Green("Recording the combat log.") .. " " .. (place
                 and ("Stops 5 minutes after you leave the %s."):format(place) or "Runs until you stop it or log out."))
         self.raids:SetChecked(ns.db.recordCombatLog)
         self.dungeons:SetChecked(ns.db.recordDungeonLog)
         self.stats:SetChecked(ns.db.recordFights)
+        self.world:SetChecked(ns.db.recordWorldFights)
+        self.world:SetEnabled(ns.db.recordFights)
 
         local problem = ns.db.recordFights and Fights.MeterProblem()
         self.cvar = nil
@@ -126,7 +140,7 @@ local function UpdateFightRow(pane)
         row.info:SetPoint("TOPLEFT", left, -21)
         if fight then
             row.title:SetText(fight.n)
-            row.result:SetText(fight.tr and Length(fight.l) or Result(fight) .. " " .. Length(fight.l))
+            row.result:SetText(not fight.e and Length(fight.l) or Result(fight) .. " " .. Length(fight.l))
             row.info:SetText(date("%H:%M", fight.at))
         else
             row.title:SetText((item.isOpen and "-  " or "+  ") .. run.z)
@@ -177,7 +191,7 @@ local function ShowEnemyTooltip(_, row)
     local enemy = row.item.enemy
     GameTooltip:SetText(enemy.n)
     if not enemy.p or not enemy.p[1] then
-        GameTooltip:AddLine("Select a single boss fight to see who hit it most.", 1, 1, 1, true)
+        GameTooltip:AddLine("Select a single fight to see who hit it most.", 1, 1, 1, true)
         return
     end
     GameTooltip:AddLine("Most damage by")
@@ -338,7 +352,7 @@ local function CreateDetail(parent, pane)
         local view, deaths = VIEWS[pane.metric.value], ns.Count(Fights.Total(fight, "x"), "death")
         self.title:SetText(fight.isWhole and run.z .. (run.vn and " (" .. run.vn .. ")" or "") or fight.n)
         self.info:SetText(("%s in %s, %s damage per second, %s"):format(fight.isWhole and RunResult(run)
-            or fight.tr and "All trash" or Result(fight), Length(fight.l),
+            or fight.tr and "All trash" or fight.o and "Your own stats" or Result(fight), Length(fight.l),
             Number(Fights.PerSecond(fight, Fights.Total(fight, "d"))), deaths))
         if view then
             self:ShowView(fight, view)
@@ -356,8 +370,8 @@ function ns.CreateLogPane(parent)
     pane.controls:SetPoint("TOPLEFT")
     pane.controls:SetPoint("TOPRIGHT")
     pane.filter = UI.Dropdown(pane, 170, {
-        { key = "all", name = "Raids and dungeons" }, { key = "raid", name = "Raids" },
-        { key = "dungeon", name = "Dungeons" },
+        { key = "all", name = "Everything" }, { key = "raid", name = "Raids" },
+        { key = "dungeon", name = "Dungeons" }, { key = "world", name = "Open world" },
     }, function() pane:Refresh() end)
     pane.filter:SetPoint("TOPLEFT", 8, -86)
     pane.list = UI.List(pane, 38, CreateFightRow(pane), UpdateFightRow(pane))
@@ -385,7 +399,8 @@ function ns.CreateLogPane(parent)
             end
         end
         if not isListed then self.fight = nil end
-        self.list:SetItems(items, "No fights yet. They appear here a few seconds after combat in a raid or dungeon.")
+        self.list:SetItems(items, "No fights yet. They appear here a few seconds after combat in a raid or dungeon"
+            .. (ns.db.recordWorldFights and ", or in the open world." or "."))
         self.shown = self.fight or self.run and Fights.Whole(self.run)
         self.detail:SetShown(self.run ~= nil)
         if self.run then self.detail:Refresh(self.shown, self.run) end

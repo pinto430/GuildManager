@@ -9,11 +9,16 @@ with `## Version` in [GuildManager.toc](GuildManager/GuildManager.toc).
   files moved. Your saved data stays.
 - Logging, a new tab: start and stop the combat log with one button or /gman log, and choose to record raids,
   dungeons or both automatically. Stopping it yourself keeps it off when you run back in. Works without a guild.
+- A small Control Panel opens when a recording starts, with buttons to pause, resume, stop, and start a new one. A new
+  one is also a new run in the stats, but the game keeps writing to the same log file. Drag it where you
+  like, or turn it off in the settings. /gman controls opens it.
 - Stats of fights in raids and dungeons, grouped by run: each boss kill and wipe, the trash added up, and the
   whole run. They show damage, healing, absorbs, damage taken, avoidable damage, deaths, interrupts and dispels
   per player, and for bosses top spells and a comparison with the best of that class. They come from the game's
   own damage meter after combat, and stay on your computer. Export copies a fight or run as a table. Raids and its
   History link to them.
+- Also in the open world, if you tick it: keeps your own stats of fights outside of raids and dungeons, such as
+  questing or a training dummy.
 - Those stats also show damage by target, which spells hurt the group most, and causes of death: when, the
   deadly hit, and the hits before it.
 - Mats, next to a recipe: lists its ingredients and what you have, for as many crafts as you type in.

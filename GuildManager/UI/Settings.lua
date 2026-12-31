@@ -43,6 +43,12 @@ function ns.RegisterSettings()
     AddCheckbox("recordFights", "Keep stats of fights in raids and dungeons",
         "Copies the numbers of the game's own damage meter after each fight, to look at in the Logging tab. "
         .. "They stay on this computer.", true, function() ns.Fire("changed") end)
+    AddCheckbox("recordWorldFights", "Keep my own stats in the open world",
+        "The same for fights outside of raids and dungeons, such as questing or a training dummy, but only your own "
+        .. "numbers. Needs the option above.", false, function() ns.Fire("changed") end)
+    AddCheckbox("showLogControls", "Show Control Panel while recording",
+        "Opens a small window to pause, stop or restart the combat log whenever a recording starts. "
+        .. "/gman controls opens it at any time.", true)
     AddSlider("syncMinutes", "Check for updates every",
         "Changes are always shared at once. This is how often to double-check that nothing was missed.",
         5, 2, 30, 1, " min")

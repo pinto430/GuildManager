@@ -19,11 +19,15 @@ local KINDS = {
 
 local leftAt -- when we left the raid or dungeon, while still logging
 local isRecording, askedAt = false, nil -- what the game last told us, and when
+local isCalling = false -- whether the call to the game is ours
+local isRestarting = false -- off for a moment, to be turned on again
 
 -- Calls the game's function. Returns nil if it refused because of too many calls.
 local function Log(state)
     local result
+    isCalling = true
     if state == nil then result = LoggingCombat() else result = LoggingCombat(state) end
+    isCalling = false
     if result == nil then return nil end
     askedAt = GetTime()
     if isRecording ~= result then
@@ -47,6 +51,10 @@ local function WarnIfBasic()
     end
 end
 
+local function SayBusy()
+    ns.Print("The game only allows a few changes to the combat log at a time. Try again in 10 seconds.")
+end
+
 local function SayStopped()
     ns.Print("Stopped recording. To share it, upload the newest WoWCombatLog file from the game's Logs folder to "
         .. "Warcraft Logs. The link to a raid's log can go under Raids > History.")
@@ -58,7 +66,20 @@ local function StartedFor()
     return KINDS[kind == true and "raid" or kind]
 end
 
+-- Whether the player paused the log, to go on later.
+local function IsHeld()
+    local pause = ns.db.logPause
+    return pause ~= nil and pause.resumes == true and pause.guid == UnitGUID("player") and pause.ends > ns.Now()
+end
+
+-- "on", "paused" or "off", as far as we know without asking the game.
+function CombatLog.State()
+    if isRecording or isRestarting then return "on" end
+    return IsHeld() and "paused" or "off"
+end
+
 local function Start(here)
+    if isRestarting then return end
     local isLogging = Log()
     if isLogging == false then isLogging = Log(true) and "started" end
     if not isLogging then
@@ -78,8 +99,13 @@ local function Stop()
         ns.Soon(RETRY_DELAY, Retry)
         return
     end
-    ns.db.startedLog, leftAt = nil, nil
-    if wasLogging then SayStopped() end
+    local wasHeld = IsHeld()
+    ns.db.startedLog, leftAt, isRestarting = nil, nil, false
+    if wasHeld then ns.db.logPause.resumes = nil end
+    if wasLogging or wasHeld then
+        SayStopped()
+        ns.Fire("changed")
+    end
 end
 
 -- Whether the player stopped the log in this place. Then it stays off when they run back in.
@@ -106,7 +132,9 @@ end
 function CombatLog.IsRecording()
     if not askedAt or GetTime() - askedAt >= CHECK_INTERVAL then
         askedAt = GetTime() -- also if refused, to not make it worse
+        isCalling = true
         local result = LoggingCombat()
+        isCalling = false
         if result ~= nil then isRecording = result end
     end
     return isRecording
@@ -118,15 +146,23 @@ function CombatLog.StopsAfter()
     return started and started.name
 end
 
--- Starts or stops the log because the player asked. Works anywhere.
+-- What to remember of a log that the player stops here.
+local function NewPause(here, kind, resumes)
+    return {
+        map = here and here.map, guid = UnitGUID("player"), ends = ns.Now() + (kind or KINDS.raid).pause,
+        resumes = resumes,
+    }
+end
+
+-- Starts or stops the log because the player asked. Works anywhere. Also ends a pause.
 function CombatLog.SetRecording(isWanted)
     if Log(isWanted) == nil then
-        ns.Print("The game only allows a few changes to the combat log at a time. Try again in 10 seconds.")
+        SayBusy()
         return false
     end
     local here = ns.InstanceHere() or nil
     local kind = here and KINDS[here.type]
-    leftAt = nil
+    leftAt, isRestarting = nil, false
     if isWanted then
         ns.db.logPause = nil
         ns.db.startedLog = kind and ns.db[kind.setting] and here.type or nil
@@ -135,12 +171,66 @@ function CombatLog.SetRecording(isWanted)
         WarnIfBasic()
     else
         ns.db.startedLog = nil
-        ns.db.logPause = kind and { map = here.map, guid = UnitGUID("player"), ends = ns.Now() + kind.pause } or nil
+        ns.db.logPause = kind and NewPause(here, kind) or nil
         SayStopped()
     end
     ns.Fire("changed")
     return true
 end
+
+-- Turns the log off until the player resumes it with SetRecording(true). startedLog stays, so a pause
+-- also ends 5 minutes after leaving, if the log would have.
+function CombatLog.Pause()
+    if Log(false) == nil then
+        SayBusy()
+        return false
+    end
+    local here = ns.InstanceHere() or nil
+    isRestarting = false
+    ns.db.logPause = NewPause(here, here and KINDS[here.type], true)
+    ns.Fire("changed")
+    return true
+end
+
+local function FinishRestart()
+    if not isRestarting then return end
+    if Log(true) == nil then
+        ns.Soon(RETRY_DELAY, FinishRestart)
+        return
+    end
+    isRestarting = false
+    ns.Print("Started a new recording. Fights from now on are a new run in the Logging tab.")
+    ns.Fire("changed")
+end
+
+-- Ends the recording and starts another. The game goes on writing to the same file, but each start leaves a
+-- header there, by which tools/log-viewer tells them apart.
+function CombatLog.StartNew()
+    if isRestarting then return end
+    if CombatLog.State() == "on" then
+        isRestarting = true
+        if Log(false) == nil then
+            isRestarting = false
+            SayBusy()
+            return
+        end
+        ns.Fights.StartNewRun()
+        FinishRestart()
+    elseif CombatLog.SetRecording(true) then
+        ns.Fights.StartNewRun()
+    end
+end
+
+local function AskAgain()
+    askedAt = nil
+    CombatLog.IsRecording()
+    ns.Fire("changed")
+end
+
+-- Notices /combatlog and other addons.
+hooksecurefunc("LoggingCombat", function(state)
+    if not isCalling and state ~= nil then ns.Soon(0.5, AskAgain) end
+end)
 
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")

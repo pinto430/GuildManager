@@ -2189,6 +2189,131 @@ Test("the logging view records and shows boss fights", function()
     LeaveRaid(a)
 end)
 
+Test("own stats are kept in the open world, if chosen", function()
+    local world = wow.NewWorld()
+    local a, b = world.Join("Anna Stone"), world.Join("Bert Hill")
+    world.Run(20)
+    local Fights = a.ns.Fights
+    local function Solo(seconds)
+        Trash(world, a, seconds, {
+            [0] = { { "Anna Stone", 3000, { { spellID = 5, totalAmount = 3000 } } }, { "Bert Hill", 9000 } },
+            [7] = { { "Anna Stone", 400 } }, [9] = { { "Anna Stone", 0, at = 8 }, { "Bert Hill", 0 } },
+            [10] = { { nil, 2000, enemy = "Wolf" }, { nil, 1000, enemy = "Rat" } },
+        })
+        a.inCombat = false
+        a.Fire("PLAYER_REGEN_ENABLED")
+        world.Run(15)
+    end
+    Solo(10)
+    Equal(#Fights.List(), 0, "off at first")
+    a.ns.SetSetting("recordWorldFights", true)
+    Solo(10)
+    Solo(20)
+    local list = Fights.List()
+    Equal(#list .. list[1].n .. list[1].l, "2Wolf and 1 more20", "each fight on its own")
+    Equal(#list[1].p .. list[1].p[1].n .. list[1].p[1].d, "1Anna Stone3000", "only the player")
+    Equal(Fights.Spells(list[1].p[1], "d")[1].id, 5, "with spells")
+    Equal(#list[1].y .. list[1].y[1].t, "18", "and deaths")
+
+    -- A fight outside in the middle of a dungeon doesn't split it, nor the other way round.
+    EnterDungeon(world, { a, b })
+    Solo(10)
+    LeaveRaid(a)
+    Solo(10)
+    EnterDungeon(world, { a, b })
+    Solo(10)
+    Equal(#Fights.Runs("dungeon") .. #Fights.Runs("world") .. #Fights.Runs("raid"), "110", "one run of each")
+    Equal(#Fights.Runs("dungeon")[1].fights[1].p, 2, "the whole group in dungeons")
+    Equal(#Fights.Runs("world")[1].fights, 3, "fights outside")
+    a.raid.kind = "pvp"
+    Solo(10)
+    Equal(#Fights.Runs("world")[1].fights, 3, "no battlegrounds")
+    LeaveRaid(a)
+    Fights.StartNewRun()
+    Solo(10)
+    Equal(#Fights.Runs("world"), 2, "a new run")
+
+    a.env.SlashCmdList.GUILDMANAGER("")
+    Click(a, "Close setup")
+    Click(a, "Logging")
+    Choose(a, "Open world")
+    world.Run(1)
+    assert(Shows(a, "1 fight in 0:10, 300 damage per second, 1 death"), "whole run")
+    assert(Shows(a, "Wolf and 1 more") and not Shows(a, "Wipe") and not Shows(a, "kill"), "no kills or wipes")
+    for _ = 1, 160 do Solo(5) end
+    Equal(#Fights.Runs("dungeon"), 1, "dungeons keep their own room")
+    Equal(#Fights.List(), 151, "limit")
+end)
+
+Test("a small window controls the recording", function()
+    local world = wow.NewWorld()
+    local a = world.Join("Anna Stone")
+    world.Run(20)
+    local CombatLog, Fights = a.ns.CombatLog, a.ns.Fights
+    a.ns.SetSetting("recordCombatLog", true)
+    assert(not Shows(a, "Not recording"), "closed at first")
+    EnterRaid(world, { a }, a)
+    assert(Shows(a, "Recording") and Shows(a, "Pause"), "opens by itself")
+    Click(a, "Pause")
+    Equal(a.logging, false, "paused")
+    assert(Shows(a, "Paused") and Shows(a, "Resume"), "shows it")
+    LeaveRaid(a)
+    world.Run(30)
+    EnterRaid(world, { a }, a)
+    Equal(a.logging, false, "stays paused after running back")
+    Click(a, "Resume")
+    Equal(a.logging, true, "resumed")
+    Equal(CombatLog.StopsAfter(), "raid", "still stops itself")
+
+    Fight(world, a, 7, 50, 0, {})
+    a.inCombat = false
+    world.Run(10)
+    a.logCalls = 1
+    Click(a, "New")
+    Equal(a.logging, false, "off for a moment")
+    assert(Shows(a, "Recording"), "but not stopped")
+    a.logCalls = nil
+    world.Run(12)
+    Equal(a.logging, true, "on again")
+    Equal(CombatLog.StopsAfter(), "raid", "nothing else changed")
+    Fight(world, a, 7, 50, 0, {})
+    a.inCombat = false
+    world.Run(10)
+    Equal(#Fights.Runs("all"), 2, "a new run")
+    a.logCalls = 1
+    Click(a, "New")
+    a.logCalls = nil
+    Click(a, "Stop")
+    world.Run(12)
+    Equal(a.logging, false, "stopping wins")
+    assert(Shows(a, "Not recording") and Shows(a, "Start"), "stays to start again")
+    Click(a, "Start")
+    Equal(a.logging, true, "started")
+    a.logCalls = 0
+    Click(a, "Pause")
+    Equal(CombatLog.State(), "on", "refused by the game")
+    a.logCalls = nil
+    Click(a, "Pause")
+    LeaveRaid(a)
+    world.Run(400)
+    Equal(CombatLog.State(), "off", "a pause ends after leaving")
+    a.Fire("PLAYER_ENTERING_WORLD")
+    assert(not Shows(a, "Not recording"), "gone after a loading screen")
+
+    a.env.LoggingCombat(true) -- /combatlog
+    world.Run(12)
+    assert(Shows(a, "Recording"), "opens for /combatlog")
+    a.env.SlashCmdList.GUILDMANAGER("controls")
+    assert(not Shows(a, "Recording"), "hidden")
+    Equal(a.logging, true, "still recording")
+    a.ns.Fire("changed")
+    assert(not Shows(a, "Recording"), "stays hidden")
+    a.ns.SetSetting("showLogControls", false)
+    CombatLog.SetRecording(false)
+    CombatLog.SetRecording(true)
+    assert(not Shows(a, "Recording"), "turned off")
+end)
+
 -- A spell in the game's meter, by or against a unit.
 local function Spell(id, amount, unit, avoidable, class)
     return { spellID = id, totalAmount = amount, isAvoidable = avoidable or false,
