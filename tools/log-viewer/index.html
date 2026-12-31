@@ -23,7 +23,6 @@ button { cursor: pointer; }
 .fight.selected { border-color: var(--gold); }
 .kill { color: #6fdc6f; }
 .wipe { color: #ff7b7b; }
-.bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: right; vertical-align: top; }
 th:first-child, td:first-child { text-align: left; }
@@ -32,13 +31,44 @@ summary { cursor: pointer; }
 .spell { padding-left: 16px; color: #c9c3b7; }
 .share { width: 30%; background: linear-gradient(to right, #6b5410 var(--share), transparent var(--share)); }
 pre { overflow: auto; max-height: 400px; padding: 10px; border: 1px solid var(--line); background: #100f0d; font-size: 12px; }
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 8px 0 14px; }
+[hidden] { display: none !important; }
+#chart { position: relative; }
+.chart { display: block; }
+.chart text { fill: #e8e4dc; font-size: 13px; }
+.chart .name { font-weight: 600; }
+.chart .axis { fill: #a9a397; font-size: 11px; font-variant-numeric: tabular-nums; }
+.grid { stroke: #302c27; }
+.cross { stroke: #a9a397; pointer-events: none; }
+.chart .damage { fill: #338ced; }
+.chart .taken { fill: #e76624; }
+.chart .healing { fill: #00a888; }
+.chart .cast { fill: #d28e05; stroke: #171513; stroke-width: 2; }
+.chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.chart .line.health { stroke: #0aac23; }
+.chart .line.power { stroke: #9887ef; }
+.chart .area { fill-opacity: .1; }
+.chart .area.health { fill: #0aac23; }
+.chart .area.power { fill: #9887ef; }
+.chart .death { stroke: #dc3c3d; stroke-width: 2.5; stroke-linecap: round; }
+.tip { position: absolute; z-index: 1; max-width: 280px; padding: 8px 10px; border: 1px solid #5a5345; border-radius: 4px; background: #100f0d; font-size: 13px; pointer-events: none; }
+.tip i { display: inline-block; width: 10px; height: 3px; margin-right: 6px; vertical-align: middle; }
+i.damage { background: #338ced; } i.taken { background: #e76624; } i.healing { background: #00a888; }
+i.health { background: #0aac23; } i.power { background: #9887ef; } i.cast { background: #d28e05; }
+.wide { overflow: auto; max-height: 400px; margin-top: 8px; }
+.uptime th:nth-child(-n+3), .uptime td:nth-child(-n+3) { text-align: left; }
+.uptime td:nth-child(3) { width: 40%; }
+.strip { position: relative; height: 12px; margin-top: 5px; border-radius: 2px; background: #26221e; }
+.strip span { position: absolute; top: 0; height: 100%; border-radius: 2px; background: #338ced; }
+.strip span:hover { background: #6aabf1; }
 .check { grid-column: 1 / -1; }
+textarea { box-sizing: border-box; width: 100%; margin-top: 8px; background: #100f0d; color: inherit; }
 @media (max-width: 760px) { #results { grid-template-columns: minmax(0, 1fr); } }
 </style>
 </head>
 <body>
 <h1>Combat log viewer</h1>
-<p class="quiet">An early version, not yet checked against a real log of a raid or dungeon. The file is read on this computer and isn't sent anywhere.</p>
+<p class="quiet">The file is read on this computer and isn't sent anywhere.</p>
 <div class="open">
     <label>Choose a log, or drop it on this page: <input type="file" id="file" accept=".txt"></label>
     <button id="example">Show an example</button>
@@ -46,12 +76,25 @@ pre { overflow: auto; max-height: 400px; padding: 10px; border: 1px solid var(--
     <p id="status" role="status"></p>
 </div>
 <div id="results" hidden>
+    <div class="check"><button id="copy">Copy for addon</button> <span id="copied" class="quiet" role="status">Puts the timeline and uptimes of this log's bosses into Guild Manager: paste them there with Logging, Add log data.</span>
+    <textarea id="text" readonly hidden rows="4" aria-label="Text for the addon"></textarea></div>
     <div id="fights"></div>
     <div>
-        <div class="bar"><h2 id="title"></h2><label><input type="checkbox" id="strangers"> Include players outside your group</label><label>Show <select id="metric"></select></label></div>
-        <table><thead id="head"></thead><tbody id="rows"></tbody></table>
+        <h2 id="title"></h2>
+        <div class="filters">
+            <label>View <select id="view"><option value="table">Totals</option><option value="timeline">Timeline</option><option value="uptime">Uptime</option></select></label>
+            <label data-view="table">Show <select id="metric"></select></label>
+            <label data-view="timeline">For players <select id="what"><option value="health">Health</option><option value="power">Mana, rage or energy</option></select></label>
+            <label data-view="uptime">On <select id="target"></select></label>
+            <label data-view="uptime">Show <select id="kind"><option value="debuffs">Debuffs</option><option value="buffs">Buffs</option></select></label>
+            <label><input type="checkbox" id="strangers"> Include players outside your group</label>
+        </div>
+        <div id="chart"></div>
+        <p class="quiet" data-view="timeline">Point at the chart for the numbers of a moment. Health and mana are only logged when a player does something or is hit, so between those the line stays level. Pauses between fights are shown too. A dot is a finished cast by an enemy your group fought.</p>
+        <p class="quiet" data-view="uptime">Uptime is the share of the time the target was there: for an enemy from its first damage to its death or the end of the fight. Several enemies of the same name are added up, and their strip shows when any of them had it.</p>
+        <div data-view="table"><table><thead id="head"></thead><tbody id="rows"></tbody></table>
         <p id="nothing" class="quiet">Nobody has any in this fight.</p>
-        <p class="quiet">Click a name for their spells. Damage leaves out overkill. Between bosses, only the time in combat counts, and strangers nearby are part of that. Absorbs aren't counted yet.</p>
+        <p class="quiet">Click a name for their spells. Damage leaves out overkill. Between bosses, only the time in combat counts, and strangers nearby are part of that. Absorbs aren't counted yet.</p></div>
     </div>
     <details class="check"><summary>Format check</summary>
         <p class="quiet">What this file's lines look like, with one example of each kind. Player names are replaced. Names of pets may remain.</p>
@@ -60,6 +103,8 @@ pre { overflow: auto; max-height: 400px; padding: 10px; border: 1px solid var(--
 </div>
 <script src="parser.js"></script>
 <script src="sample.js"></script>
+<script src="export.js"></script>
+<script src="views.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

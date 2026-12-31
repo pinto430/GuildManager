@@ -37,7 +37,6 @@ function showFights() {
 function showTable() {
     const metric = METRICS.find((entry) => entry.key === $("metric").value);
     const rows = selected ? LogReader.table(log, selected, metric.key, withStrangers()) : [];
-    $("title").textContent = selected ? `${selected.name} (${length(selected)})` : "";
     const head = make("tr");
     for (const name of ["Player", metric.name, metric.isRate ? "Per second" : "", "Share"]) head.append(make("th", name));
     $("head").replaceChildren(head);
@@ -57,10 +56,33 @@ function showTable() {
     $("nothing").hidden = rows.length > 0;
 }
 
+// Fills a list of choices, and keeps the chosen one if it is still there.
+function fill(select, names) {
+    const chosen = select.value;
+    select.replaceChildren(...names.map((name) => new Option(name)));
+    if (names.includes(chosen)) select.value = chosen;
+}
+
+function showView() {
+    const view = $("view").value;
+    $("title").textContent = selected ? `${selected.name} (${length(selected)})` : "";
+    for (const element of document.querySelectorAll("[data-view]")) element.hidden = element.dataset.view !== view;
+    if (view === "table") showTable();
+    if (!selected || view === "table") return $("chart").replaceChildren();
+    if (view === "timeline") return drawTimeline($("chart"), log, selected, withStrangers(), $("what").value);
+    const targets = LogReader.targets(log, selected, withStrangers());
+    fill($("target"), targets.map((target) => target.name));
+    const target = targets.find((entry) => entry.name === $("target").value);
+    // What the group puts on enemies are debuffs, and on itself buffs.
+    if (target && $("target").dataset.shown !== target.name) $("kind").value = target.isEnemy ? "debuffs" : "buffs";
+    $("target").dataset.shown = target ? target.name : "";
+    drawUptime($("chart"), log, selected, target, $("kind").value === "debuffs");
+}
+
 function refresh() {
     if (!selected || !isListed(selected)) selected = log.fights.find((fight) => fight.isBoss) || log.fights.find(isListed) || null;
     showFights();
-    showTable();
+    showView();
 }
 
 async function open(file) {
@@ -75,6 +97,7 @@ async function open(file) {
     }
     log = reader;
     selected = null;
+    $("text").hidden = true;
     $("status").textContent = `${file.name}: ${number(log.lines)} lines`
         + (log.unreadCount ? `, ${number(log.unreadCount)} couldn't be read. See Format check.` : ".");
     $("format").textContent = log.formatReport();
@@ -82,8 +105,26 @@ async function open(file) {
     refresh();
 }
 
+async function copyForAddon() {
+    const count = exportable(log).length, note = $("copied"), box = $("text");
+    if (!count) { note.textContent = "This log has no finished boss fights."; return; }
+    box.value = (await exportText(log)).replace(/.{100}/g, "$&\n"); // the game copes better with short lines
+    let isCopied = true;
+    try { await navigator.clipboard.writeText(box.value); } catch { isCopied = false; }
+    box.hidden = isCopied;
+    if (!isCopied) box.select();
+    note.textContent = (isCopied ? `Copied ${count === 1 ? "1 boss" : count + " bosses"}.` : "Press Ctrl+C to copy the selected text.")
+        + " In the game, open Guild Manager, Logging, Add log data, and press Ctrl+V.";
+}
+
 for (const metric of METRICS) $("metric").append(new Option(metric.name, metric.key));
-$("metric").addEventListener("change", showTable);
+for (const id of ["view", "metric", "what", "target", "kind"]) $(id).addEventListener("change", showView);
+let resizing;
+window.addEventListener("resize", () => {
+    clearTimeout(resizing);
+    resizing = setTimeout(() => { if (selected && $("view").value === "timeline") showView(); }, 150);
+});
+$("copy").addEventListener("click", copyForAddon);
 $("strangers").addEventListener("change", refresh);
 $("file").addEventListener("change", (event) => { if (event.target.files[0]) open(event.target.files[0]); });
 $("example").addEventListener("click", () => open(new File([SAMPLE], "Example")));

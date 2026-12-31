@@ -1,8 +1,7 @@
 // Reads the game's combat log (WoWCombatLog-*.txt) and adds it up per fight. No page code in here.
 //
-// LAYOUT was checked against a log of Forever 1.60.1 (log version 22) from the open world. That one had no
-// bosses, pets, interrupts, dispels or deaths of players, so those still follow
-// https://warcraft.wiki.gg/wiki/COMBAT_LOG_EVENT. The page's Format check shows what a file looks like.
+// LAYOUT was checked against logs of Forever 1.60.1 (log version 22) from the open world and a dungeon.
+// Those had no deaths of players, so those still follow https://warcraft.wiki.gg/wiki/COMBAT_LOG_EVENT. The page's Format check shows what a file looks like.
 "use strict";
 
 const LAYOUT = {
@@ -22,7 +21,7 @@ const LAYOUT = {
     // health, highest health, attack power, spell power, armor, absorb, two unknown, power type, power,
     // highest power, power cost, x, y, map, facing, level.
     advancedCount: 19,
-    advanced: { unitGUID: 0, ownerGUID: 1 },
+    advanced: { unitGUID: 0, ownerGUID: 1, health: 2, maxHealth: 3, powerType: 10, power: 11, maxPower: 12 },
     // Then these, depending on how the event's name ends. The file has a second amount, before
     // modifiers, that the addon version of the event lacks. The amount includes overkill, which is -1 for none.
     damage: { amount: 0, overkill: 2 },
@@ -30,9 +29,12 @@ const LAYOUT = {
 };
 
 const NO_GUID = "0000000000000000";
+const isGuid = (text) => text === NO_GUID || /^[A-Z][A-Za-z]+-[0-9A-F-]+$/.test(text || "");
 const isPlayer = (guid) => guid !== undefined && guid.startsWith("Player-");
 const IN_GROUP = 0x7;          // of a unit's flags: the player's own, in the party, or in the raid
 const LONGEST_PAUSE = 10000;   // milliseconds without damage or healing that still count as combat
+const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600]; // seconds one column of the timeline may cover
+const POWERS = { 0: "Mana", 1: "Rage", 2: "Focus", 3: "Energy" };
 
 // "Anna-Stone-PvP-US" without the realm
 const cleanName = (name) => name.replace(/-[^-]+-[A-Z]{2}$/, "").replace(/-/g, " ");
@@ -79,10 +81,9 @@ function describe(entry) {
     for (const name of LAYOUT.base) data[name] = entry.fields[index++];
     for (const name of prefix[1]) data[name] = entry.fields[index++];
     const first = entry.fields[index];
-    // Advanced fields start with a GUID, and no other field in this place does.
-    if (first === NO_GUID || /^[A-Z][A-Za-z]+-[0-9A-F-]+$/.test(first || "")) {
-        data.unitGUID = entry.fields[index + LAYOUT.advanced.unitGUID];
-        data.ownerGUID = entry.fields[index + LAYOUT.advanced.ownerGUID];
+    // Advanced fields start with the GUIDs of a unit and its owner. SPELL_ABSORBED has one here too, but then a name.
+    if (isGuid(first) && isGuid(entry.fields[index + 1])) {
+        for (const name in LAYOUT.advanced) data[name] = entry.fields[index + LAYOUT.advanced[name]];
         index += LAYOUT.advancedCount;
     }
     if (entry.event === "ENVIRONMENTAL_DAMAGE") data.environment = entry.fields[index++];
@@ -115,8 +116,12 @@ class LogReader {
         this.zone = "";
         this.recording = 0;        // how often recording was started so far
         this.starts = [];          // times of starts whose events haven't come yet
-        this.boss = null;          // the encounter going on
+        this.bosses = [];          // the encounters going on. Two can overlap, and then share what happens.
         this.other = null;         // everything between encounters in the current zone
+        this.time = 0;             // of the latest event
+        this.began = 0;            // when the current recording did
+        this.seen = new Map();     // GUID -> when it first appeared in this recording
+        this.auras = new Map();    // GUID -> Map of { spell, source, isDebuff, parts: [{ from, to }] }
     }
 
     // Reads one line of the file.
@@ -133,10 +138,12 @@ class LogReader {
         // The game writes the header of a recording at once, but events in batches. So a header can
         // stand before events that are older.
         while (entry.event !== "COMBAT_LOG_VERSION" && this.starts.length && entry.time >= this.starts[0]) {
-            this.starts.shift();
+            this.began = this.starts.shift();
             this.recording++;
             this.other = null;
+            this.forget();
         }
+        if (entry.event !== "COMBAT_LOG_VERSION") this.time = entry.time;
         const handler = LogReader.handlers[entry.event];
         if (handler) handler.call(this, entry);
         else this.combat(entry);
@@ -152,20 +159,31 @@ class LogReader {
 
     newFight(name, time, isBoss) {
         const fight = {
-            name, zone: this.zone, recording: this.recording, start: time, end: time, active: 0, isBoss, isKill: null,
+            name, zone: this.zone, recording: this.recording, encounter: null, start: time, end: time, active: 0, isBoss, isKill: null,
             players: new Map(),
+            series: new Map(),  // player's GUID -> what they did and how they were, by second of the fight
+            enemies: new Map(), // GUID -> { name, amount: damage by the group, from, to, isDead }
+            casts: [],          // by anything but players: { time, guid, spell }
+            deaths: [],         // of players: { time, guid }
         };
         this.fights.push(fight);
         return fight;
     }
 
-    // The fight an event belongs to.
-    fightAt(time) {
-        const fight = this.boss || (this.other = this.other || this.newFight("Outside boss fights", time, false));
-        const pause = time - fight.end;
-        if (pause > 0 && pause <= LONGEST_PAUSE) fight.active += pause;
-        fight.end = time;
-        return fight;
+    // The fights going on, if any.
+    current() {
+        return this.bosses.length ? this.bosses : this.other ? [this.other] : [];
+    }
+
+    // The fights an event belongs to.
+    fightsAt(time) {
+        if (!this.bosses.length && !this.other) this.other = this.newFight("Outside boss fights", time, false);
+        for (const fight of this.current()) {
+            const pause = time - fight.end;
+            if (pause > 0 && pause <= LONGEST_PAUSE) fight.active += pause;
+            fight.end = time;
+        }
+        return this.current();
     }
 
     // How long a fight took. Between bosses, only the time in combat.
@@ -185,14 +203,88 @@ class LogReader {
     count(time, guid, metric, amount, spell) {
         const player = this.playerOf(guid);
         if (!player || !(amount > 0)) return;
-        const players = this.fightAt(time).players;
-        if (!players.has(player)) players.set(player, { guid: player, totals: {}, spells: {} });
-        const { totals, spells } = players.get(player);
-        totals[metric] = (totals[metric] || 0) + amount;
-        if (spell) {
-            const list = spells[metric] = spells[metric] || new Map();
-            list.set(spell, (list.get(spell) || 0) + amount);
+        for (const fight of this.fightsAt(time)) {
+            const series = this.seriesOf(fight, player)[metric], second = LogReader.secondOf(fight, time);
+            if (series) series[second] = (series[second] || 0) + amount;
+            if (!fight.players.has(player)) fight.players.set(player, { guid: player, totals: {}, spells: {} });
+            const { totals, spells } = fight.players.get(player);
+            totals[metric] = (totals[metric] || 0) + amount;
+            if (spell) {
+                const list = spells[metric] = spells[metric] || new Map();
+                list.set(spell, (list.get(spell) || 0) + amount);
+            }
         }
+    }
+
+    static secondOf(fight, time) {
+        return Math.max(0, Math.floor((time - fight.start) / 1000));
+    }
+
+    seriesOf(fight, guid) {
+        if (!fight.series.has(guid)) {
+            fight.series.set(guid, { damage: [], healing: [], taken: [], health: [], power: [], powerType: null });
+        }
+        return fight.series.get(guid);
+    }
+
+    // Remembers a player's lowest health and latest mana, rage or energy of each second, from 0 to 1.
+    vitals(time, data) {
+        if (!isPlayer(data.unitGUID)) return;
+        const health = data.health / data.maxHealth, power = data.power / data.maxPower;
+        for (const fight of this.current()) {
+            const series = this.seriesOf(fight, data.unitGUID), second = LogReader.secondOf(fight, time);
+            if (health >= 0 && health <= 1) series.health[second] = Math.min(health, series.health[second] ?? 1);
+            if (power >= 0 && power <= 1) {
+                series.power[second] = power;
+                series.powerType = data.powerType;
+            }
+        }
+    }
+
+    // Remembers something the group fights.
+    enemy(time, guid, name, amount) {
+        for (const { enemies } of this.fightsAt(time)) {
+            if (!enemies.has(guid)) enemies.set(guid, { name, amount: 0, from: time, to: time, isDead: false });
+            const enemy = enemies.get(guid);
+            enemy.amount += amount;
+            enemy.to = Math.max(enemy.to, time);
+        }
+    }
+
+    // Follows buffs and debuffs. One that is refreshed or removed without having been applied was there before
+    // its target came into view.
+    aura(time, data, change) {
+        if (!this.auras.has(data.destGUID)) this.auras.set(data.destGUID, new Map());
+        const auras = this.auras.get(data.destGUID), key = data.spellId + "|" + data.sourceGUID;
+        if (!auras.has(key)) {
+            const source = data.sourceGUID === data.destGUID ? "self"
+                : data.sourceGUID === NO_GUID ? "unknown" : isPlayer(data.sourceGUID) ? cleanName(data.sourceName) : data.sourceName;
+            auras.set(key, { spell: data.spellName, source, isDebuff: data.rest[0] === "DEBUFF", parts: [] });
+        }
+        const parts = auras.get(key).parts;
+        let last = parts[parts.length - 1];
+        if (last && last.to !== null && last.to < this.began) last = undefined; // of an earlier recording
+        if (!last || last.to !== null) {
+            const isNew = change === "APPLIED" || last;
+            // Removed twice, or a late refresh of one that ended: nothing to learn from it.
+            if (!isNew || change === "APPLIED") {
+                parts.push(last = { from: isNew ? time : this.seen.get(data.destGUID), to: null });
+            }
+        }
+        if (change === "REMOVED" && last.to === null) last.to = time;
+    }
+
+    endAuras(guid, time) {
+        for (const aura of (this.auras.get(guid) || new Map()).values()) {
+            const last = aura.parts[aura.parts.length - 1];
+            if (last && last.to === null) last.to = time;
+        }
+    }
+
+    // Between two recordings anything may have happened.
+    forget() {
+        for (const guid of this.auras.keys()) this.endAuras(guid, this.time);
+        this.seen.clear();
     }
 
     combat(entry) {
@@ -206,6 +298,8 @@ class LogReader {
         this.meet(data.destGUID, data.destName, data.destFlags);
         if (data.ownerGUID && data.ownerGUID !== NO_GUID) this.owners.set(data.unitGUID, data.ownerGUID);
 
+        for (const guid of [data.sourceGUID, data.destGUID]) if (!this.seen.has(guid)) this.seen.set(guid, time);
+
         const spell = data.spellName || (event.startsWith("SWING_") ? "Melee" : data.environment);
         if (event === "SPELL_SUMMON") {
             this.owners.set(data.destGUID, data.sourceGUID);
@@ -214,6 +308,9 @@ class LogReader {
             const amount = data.rest[LAYOUT.damage.amount] - Math.max(0, data.rest[LAYOUT.damage.overkill] || 0);
             if (!this.playerOf(data.destGUID)) this.count(time, data.sourceGUID, "damage", amount, spell);
             if (isPlayer(data.destGUID)) this.count(time, data.destGUID, "taken", amount, spell);
+            const [source, target] = [this.playerOf(data.sourceGUID), this.playerOf(data.destGUID)];
+            if (this.group.has(source) && !target) this.enemy(time, data.destGUID, data.destName, amount);
+            if (this.group.has(target) && !source && data.sourceGUID !== NO_GUID) this.enemy(time, data.sourceGUID, data.sourceName, 0);
         } else if (event.endsWith("_HEAL")) {
             const amount = data.rest[LAYOUT.heal.amount] - (Number(data.rest[LAYOUT.heal.overhealing]) || 0);
             this.count(time, data.sourceGUID, "healing", amount, spell);
@@ -221,8 +318,16 @@ class LogReader {
             this.count(time, data.sourceGUID, "interrupts", 1, spell);
         } else if (event === "SPELL_DISPEL") {
             this.count(time, data.sourceGUID, "dispels", 1, spell);
+        } else if (event === "SPELL_CAST_SUCCESS") {
+            if (!this.playerOf(data.sourceGUID)) {
+                for (const fight of this.current()) fight.casts.push({ time, guid: data.sourceGUID, spell });
+            }
+        } else if (event.startsWith("SPELL_AURA_") && !event.startsWith("SPELL_AURA_BROKEN")) {
+            // APPLIED, APPLIED_DOSE, REMOVED_DOSE, REFRESH and REMOVED
+            this.aura(time, data, event.slice("SPELL_AURA_".length));
         }
-        // TO DO with a real log: absorbs (SPELL_ABSORBED), auras, casts, and what killed someone.
+        this.vitals(time, data);
+        // TO DO: absorbs (SPELL_ABSORBED), and what killed someone.
     }
 
     // Remembers a player.
@@ -237,6 +342,16 @@ class LogReader {
         if (isPlayer(guid)) {
             this.meet(guid, name, flags);
             this.count(entry.time, guid, "deaths", 1);
+            for (const fight of this.fightsAt(entry.time)) {
+                fight.deaths.push({ time: entry.time, guid });
+                this.seriesOf(fight, guid).health[LogReader.secondOf(fight, entry.time)] = 0;
+            }
+        } else {
+            for (const { enemies } of this.current()) {
+                const enemy = enemies.get(guid);
+                if (enemy) [enemy.to, enemy.isDead] = [entry.time, true];
+            }
+            this.endAuras(guid, entry.time);
         }
     }
 
@@ -258,6 +373,121 @@ class LogReader {
         const total = rows.reduce((sum, row) => sum + row.amount, 0);
         for (const row of rows) row.share = row.amount / total;
         return rows.sort((a, b) => b.amount - a.amount);
+    }
+
+    // A fight in columns of equal length, at most maxColumns:
+    //   { step: seconds per column, times: second each starts at, damage, healing, taken: per second,
+    //     players: [{ name, health, power, powerName, lowest, deaths: [second] }], lowest health first,
+    //     abilities: [{ enemy, spell, times: [second] }], those of the most damaged enemy first }
+    // health and power are from 0 to 1, keep their last value, and are null until first known.
+    static timeline(reader, fight, withStrangers, maxColumns) {
+        const seconds = LogReader.secondOf(fight, fight.end) + 1;
+        const step = STEPS.find((size) => seconds / size <= maxColumns) || Math.ceil(seconds / maxColumns);
+        const times = Array.from({ length: Math.ceil(seconds / step) }, (_, index) => index * step);
+        const guids = new Set(reader.playersIn(fight, withStrangers).map((player) => player.guid));
+        const result = { step, seconds, times, players: [] };
+        for (const metric of ["damage", "healing", "taken"]) {
+            result[metric] = times.map((from) => {
+                let sum = 0;
+                for (const guid of guids) {
+                    const series = fight.series.get(guid)[metric];
+                    for (let second = from; second < from + step; second++) sum += series[second] || 0;
+                }
+                return sum / Math.min(step, seconds - from);
+            });
+        }
+        const carry = (series, pick) => {
+            let last = null;
+            return times.map((from) => {
+                const known = series.slice(from, from + step).filter((value) => value !== undefined);
+                const shown = known.length ? pick(known) : last;
+                if (known.length) last = known[known.length - 1];
+                return shown;
+            });
+        };
+        for (const guid of guids) {
+            const series = fight.series.get(guid);
+            const health = carry(series.health, (known) => Math.min(...known));
+            result.players.push({
+                name: reader.names.get(guid) || guid, health,
+                power: carry(series.power, (known) => known[known.length - 1]),
+                powerName: POWERS[series.powerType] || "Power",
+                lowest: Math.min(1, ...health.filter((value) => value !== null)),
+                deaths: fight.deaths.filter((death) => death.guid === guid).map((death) => LogReader.secondOf(fight, death.time)),
+            });
+        }
+        result.players.sort((a, b) => a.lowest - b.lowest || a.name.localeCompare(b.name));
+
+        const abilities = new Map(), damage = new Map();
+        for (const enemy of fight.enemies.values()) damage.set(enemy.name, (damage.get(enemy.name) || 0) + enemy.amount);
+        for (const cast of fight.casts) {
+            const enemy = fight.enemies.get(cast.guid);
+            if (!enemy || cast.time > fight.end) continue;
+            const key = enemy.name + "|" + cast.spell;
+            if (!abilities.has(key)) abilities.set(key, { enemy: enemy.name, spell: cast.spell, times: [] });
+            abilities.get(key).times.push((cast.time - fight.start) / 1000);
+        }
+        result.abilities = [...abilities.values()].sort((a, b) =>
+            damage.get(b.enemy) - damage.get(a.enemy) || a.enemy.localeCompare(b.enemy) || a.times[0] - b.times[0]);
+        return result;
+    }
+
+    // Whose buffs and debuffs can be looked at: enemies with the most damaged first, then players. Enemies of
+    // the same name are one. { name, isEnemy, windows: [{ guid, from, to }] } with the time each was there.
+    static targets(reader, fight, withStrangers) {
+        const enemies = new Map();
+        for (const [guid, enemy] of fight.enemies) {
+            if (!enemies.has(enemy.name)) enemies.set(enemy.name, { name: enemy.name, isEnemy: true, amount: 0, windows: [] });
+            const target = enemies.get(enemy.name);
+            target.amount += enemy.amount;
+            target.windows.push({ guid, from: enemy.from, to: fight.isBoss && !enemy.isDead ? fight.end : enemy.to });
+        }
+        const players = reader.playersIn(fight, withStrangers).map(({ guid }) => ({
+            name: reader.names.get(guid) || guid, isEnemy: false, windows: [{ guid, from: fight.start, to: fight.end }],
+        }));
+        return [...[...enemies.values()].sort((a, b) => b.amount - a.amount),
+            ...players.sort((a, b) => a.name.localeCompare(b.name))];
+    }
+
+    // How long a target had each buff or debuff, longest first:
+    //   { spell, source, share: 0 to 1 of the time it was there, times: how often it was gained, parts: [[from, to]] }
+    // parts are in seconds of the fight. With several enemies of a name, they say when any of them had it.
+    static uptimes(reader, fight, target, isDebuff) {
+        const merge = (parts) => {
+            const merged = [];
+            for (const [from, to] of parts.sort((a, b) => a[0] - b[0])) {
+                const last = merged[merged.length - 1];
+                if (last && from <= last[1]) last[1] = Math.max(last[1], to); else merged.push([from, to]);
+            }
+            return merged;
+        };
+        const rows = new Map();
+        let total = 0;
+        for (const { guid, from, to } of target.windows) {
+            total += to - from;
+            const own = new Map(); // ranks of a spell have different IDs, but are one here
+            for (const aura of (reader.auras.get(guid) || new Map()).values()) {
+                if (aura.isDebuff !== isDebuff) continue;
+                const key = aura.spell + "|" + aura.source;
+                for (const part of aura.parts) {
+                    const [start, end] = [Math.max(from, part.from), Math.min(to, part.to ?? reader.time)];
+                    if (end <= start) continue;
+                    if (!own.has(key)) own.set(key, { aura, parts: [] });
+                    own.get(key).parts.push([start, end]);
+                }
+            }
+            for (const [key, { aura, parts }] of own) {
+                if (!rows.has(key)) rows.set(key, { spell: aura.spell, source: aura.source, time: 0, times: 0, parts: [] });
+                const row = rows.get(key), merged = merge(parts);
+                row.times += merged.length;
+                for (const part of merged) row.time += part[1] - part[0];
+                row.parts.push(...merged);
+            }
+        }
+        return [...rows.values()].map(({ spell, source, time, times, parts }) => ({
+            spell, source, share: time / total, times,
+            parts: merge(parts).map((part) => part.map((at) => (at - fight.start) / 1000)),
+        })).sort((a, b) => b.share - a.share || a.spell.localeCompare(b.spell));
     }
 
     // What the file looks like, with players' names and IDs replaced, to check LAYOUT against.
@@ -288,18 +518,22 @@ LogReader.handlers = {
         this.starts.push(entry.time);
     },
     ZONE_CHANGE(entry) {
-        if (entry.fields[1] !== this.zone) this.other = null;
+        if (entry.fields[1] !== this.zone) [this.other, this.bosses] = [null, []];
         this.zone = entry.fields[1];
     },
     ENCOUNTER_START(entry) {
-        this.boss = this.newFight(entry.fields[1], entry.time, true);
+        const fight = this.newFight(entry.fields[1], entry.time, true);
+        fight.encounter = Number(entry.fields[0]);
+        this.bosses = [...this.bosses.filter((other) => other.encounter !== fight.encounter), fight];
         this.other = null;
     },
     ENCOUNTER_END(entry) {
-        const fight = this.boss || this.newFight(entry.fields[1], entry.time, true);
+        const encounter = Number(entry.fields[0]);
+        const fight = this.bosses.find((boss) => boss.encounter === encounter) || this.newFight(entry.fields[1], entry.time, true);
+        fight.encounter = encounter;
         fight.end = entry.time;
         fight.isKill = entry.fields[4] === "1";
-        this.boss = null;
+        this.bosses = this.bosses.filter((boss) => boss !== fight);
     },
     COMBATANT_INFO() {}, // TO DO: class, spec and gear of each player
 };

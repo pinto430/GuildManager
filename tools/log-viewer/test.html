@@ -4,6 +4,7 @@
 <pre id="out">did not finish</pre>
 <script src="parser.js"></script>
 <script src="sample.js"></script>
+<script src="export.js"></script>
 <script>
 "use strict";
 const out = [];
@@ -19,7 +20,7 @@ function equal(actual, expected, name) {
         equal(new Date(parseLine('4/9 05:05:01.824  X,1', 2026).time).getFullYear(), 2026, "line without a year");
         equal(parseLine("not a log"), null, "other text");
         const reader = await readLog(new Blob([SAMPLE + "garbage"]), new LogReader(2026), () => {});
-        equal([reader.lines, reader.unreadCount], [22, 1], "lines");
+        equal([reader.lines, reader.unreadCount], [28, 1], "lines");
         equal(reader.fights.map((fight) => [fight.name, fight.zone, fight.isKill, fight.recording]),
             [["Outside boss fights", "Scholomance", null, 1], ["Kirtonos, the Herald", "Scholomance", true, 1],
                 ["Outside boss fights", "Scholomance", null, 1], ["Outside boss fights", "Scholomance", null, 2]], "fights");
@@ -36,13 +37,42 @@ function equal(actual, expected, name) {
         equal(amounts("taken"), [["Anna Stone", 950]], "damage taken");
         equal(LogReader.table(reader, boss, "taken")[0].spells, [["Melee", 700], ["Falling", 250]], "falling");
         equal([amounts("deaths"), amounts("interrupts"), amounts("dispels")], [[["Anna Stone", 1]], [["Bert Hill", 1]], []], "counts");
+        const line = LogReader.timeline(reader, boss, false, 100);
+        equal([line.step, line.times.length, line.damage[2], line.damage[6], line.taken[10], line.healing[12]],
+            [1, 21, 6000, 4000, 700, 500], "timeline by second");
+        const coarse = LogReader.timeline(reader, boss, false, 5);
+        equal([coarse.step, coarse.damage], [5, [1400, 1000, 0, 0, 0]], "timeline in columns");
+        equal(line.players.map((player) => [player.name, player.lowest, player.deaths, player.powerName]),
+            // Bert's shield isn't taken for his health
+            [["Anna Stone", 0, [18], "Rage"], ["Bert Hill", 0.9, [], "Rage"]], "health and deaths");
+        equal([line.players[1].health[5], line.players[1].health[6], line.players[1].health[20]], [null, 0.9, 0.9], "health keeps its last value");
+        equal(line.abilities, [{ enemy: "Kirtonos, the Herald", spell: "Curse of Tongues", times: [12] }], "enemy abilities");
+        const targets = LogReader.targets(reader, boss);
+        equal(targets.map((target) => target.name), ["Kirtonos, the Herald", "Anna Stone", "Bert Hill"], "targets");
+        equal(LogReader.uptimes(reader, boss, targets[0], true),
+            [{ spell: "Ignite", source: "Anna Stone", share: 0.5, times: 1, parts: [[2, 11]] }], "uptime on an enemy");
+        equal(LogReader.uptimes(reader, boss, targets[2], false),
+            [{ spell: "Battle Shout", source: "self", share: 0.5, times: 1, parts: [[0, 10]] }], "uptime of a buff from before");
+        const sent = exportFight(reader, boss);
+        equal([sent.e, sent.l, sent.s, sent.d[2], sent.a[0].t, sent.p[1].h.slice(0, 7), sent.p[0].x], [451, 21, 1, 6000, [12], "------t", [18]], "a fight for the addon");
+        equal(sent.u[0], { n: "Kirtonos, the Herald", b: 1, r: [{ s: "Ignite", f: "Anna Stone", d: 1, p: 50, c: 1, w: [2, 11] }] }, "uptimes for the addon");
+        const packed = Uint8Array.from(atob((await exportText(reader)).slice(5)), (char) => char.charCodeAt(0));
+        const unpacked = await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream("deflate"))).json();
+        equal([unpacked.v, unpacked.f.length, JSON.stringify(unpacked.f[0]) === JSON.stringify(sent)], [1, 1, true], "text for the addon");
         const report = reader.formatReport();
         equal([report.includes("Anna"), report.includes("Player-1-0A"), report.includes("SPELL_HEAL: 1")], [false, false, true],
             "the format check hides players");
+        // Two bosses at once
+        const two = new LogReader(2026);
+        const hit = (second, amount) => `4/9 20:00:${second}.000  SPELL_DAMAGE,Player-1-0A,"Anna-US",0x511,0x0,Creature-0-1-2-3-4-5F,"Boss",0x10a48,0x0,133,"Fireball",0x4,${amount},${amount},-1,4,0,0,0,nil,nil,nil,ST`;
+        for (const line of ['4/9 20:00:10.000  ENCOUNTER_START,1,"First",1,5,289', hit(12, 100), '4/9 20:00:15.000  ENCOUNTER_START,2,"Second",1,5,289',
+            hit(16, 200), '4/9 20:00:20.000  ENCOUNTER_END,1,"First",1,5,1,10000', hit(25, 400), '4/9 20:00:30.000  ENCOUNTER_END,2,"Second",1,5,1,15000']) two.add(line);
+        equal(two.fights.map((fight) => [fight.name, LogReader.seconds(fight), LogReader.table(two, fight, "damage", true)[0].amount]),
+            [["First", 10, 300], ["Second", 15, 600]], "bosses that overlap");
         // Pieces that split lines and letters
         const text = SAMPLE.replaceAll("Anna-Stone", "Ännä-Störm").repeat(9000);
         const big = await readLog(new Blob([text]), new LogReader(2026), () => {});
-        equal([big.lines, big.unreadCount, big.names.get("Player-1-0A")], [21 * 9000, 0, "Ännä Störm"], "a large file");
+        equal([big.lines, big.unreadCount, big.names.get("Player-1-0A")], [27 * 9000, 0, "Ännä Störm"], "a large file");
     } catch (error) {
         out.push("FAIL  " + error.stack);
     }
