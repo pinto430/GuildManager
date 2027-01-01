@@ -28,7 +28,10 @@ const SAMPLE = (() => {
         ["15:28", `SPELL_CAST_SUCCESS,${boss},${none},12889,"Curse of Tongues",0x20,${advanced("Creature-0-1-2-3-4-5F")}`],
         ["15:28", `SPELL_HEAL,${bert},${anna},2050,"Heal",0x2,${advanced("Player-1-0A")},800,800,300,0,nil`],
         ["15:30", `SPELL_INTERRUPT,${bert},${boss},6552,"Pummel",0x1,12889,"Curse of Tongues",32`],
+        ["15:31", `SPELL_CAST_SUCCESS,${bert},${boss},6552,"Pummel",0x1,${advanced("Player-1-0B")}`],
+        ["15:31", `SPELL_MISSED,${bert},${boss},6552,"Pummel",0x1,PARRY,nil,ST`],
         ["15:32", `ENVIRONMENTAL_DAMAGE,${none},${anna},${advanced("Player-1-0A")},Falling,250,250,0,1,0,0,0,nil,nil,nil`],
+        ["15:32", `UNIT_DIED,${none},${bert},1`], // Feign Death
         ["15:34", `UNIT_DIED,${none},${anna},0`],
         ["15:36", 'ENCOUNTER_END,451,"Kirtonos, the Herald",1,5,1,20000'],
         ["20:00", header], // of a second recording, before the last event of the first one

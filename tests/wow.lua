@@ -273,6 +273,7 @@ function wow.NewWorld()
                 if member then return member.name:match("^(%S+) ?(%S*)$") end
                 return first, surname
             end,
+            UnitIsFeignDeath = function() return client.isFeigning or false end,
             UnitGUID = function(unit) return "Player-" .. (client.InRaid(unit) or client).name end,
             UnitIsInMyGuild = function(unit) return not client.InRaid(unit).isGuest end,
             GetInstanceInfo = function()

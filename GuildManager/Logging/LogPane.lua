@@ -141,7 +141,7 @@ local function UpdateFightRow(pane)
         row.selected:SetShown(run.id == pane.runID and fight == pane.fight)
         row.band:SetShown(not fight)
         row.title:SetPoint("TOPLEFT", left, -5)
-        row.title:SetPoint("TOPRIGHT", fight and -80 or -8, -5)
+        row.title:SetPoint("TOPRIGHT", -80, -5)
         row.info:SetPoint("TOPLEFT", left, -21)
         if fight then
             row.title:SetText(fight.n)
@@ -149,11 +149,14 @@ local function UpdateFightRow(pane)
             row.info:SetText(date("%H:%M", fight.at) .. (fight.log and ", with log data" or ""))
         else
             row.title:SetText((item.isOpen and "-  " or "+  ") .. run.z)
-            row.result:SetText("")
+            row.result:SetText(not run.o and run.size > 0 and (run.kind == "raid" and ns.Orange("Raid of " .. run.size)
+                or ns.Grey(ns.Count(run.size, "player"))) or "")
             row.info:SetText(ns.FormatDate(run.at) .. ", " .. RunResult(run))
         end
     end
 end
+
+local MAX_TOOLTIP = 8 -- players or enemies
 
 local function ShowPlayerTooltip(pane, row)
     local fight, player, metric = pane.shown, row.item.player, Fights.Metric(pane.metric.value)
@@ -170,6 +173,15 @@ local function ShowPlayerTooltip(pane, row)
         for _, spell in ipairs(spells) do
             GameTooltip:AddDoubleLine(Fights.SpellName(spell.id), ("%s (%.0f%%)"):format(Number(spell.amount),
                 100 * spell.amount / player[metric.key]), 1, 1, 1, 1, 1, 1)
+        end
+    end
+    local split = metric.key == "d" and player.d and Fights.Split(fight, player) or {}
+    if split[1] then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Damage by target")
+        for index = 1, math.min(#split, MAX_TOOLTIP) do
+            GameTooltip:AddDoubleLine(split[index].enemy, ("%s (%.0f%%)"):format(Number(split[index].amount),
+                100 * split[index].amount / player.d), 1, 1, 1, 1, 1, 1)
         end
     end
     if row.item.ofBest then
@@ -200,7 +212,8 @@ local function ShowEnemyTooltip(_, row)
         return
     end
     GameTooltip:AddLine("Most damage by")
-    for _, attacker in ipairs(enemy.p) do
+    for index = 1, math.min(#enemy.p, MAX_TOOLTIP) do
+        local attacker = enemy.p[index]
         GameTooltip:AddDoubleLine(UI.PlayerName(attacker.n, attacker.c), ("%s (%.0f%%)"):format(Number(attacker.a),
             100 * attacker.a / enemy.a), 1, 1, 1, 1, 1, 1)
     end
@@ -228,6 +241,16 @@ local function ShowDeathTooltip(pane, row)
     end
 end
 
+local function ShowTryTooltip(pane, row)
+    local try = row.item.try
+    GameTooltip:SetText(try.n)
+    GameTooltip:AddLine(("%s, %s into the fight"):format((try.f or pane.shown).n, Length(try.t or 0)), 1, 1, 1)
+    GameTooltip:AddLine(("%s on %s: %s"):format(try.s, try.e, try.r), 1, 1, 1, true)
+end
+
+local COUNTED = "Counts casts cut off by an ability such as Kick, Shield Bash or Earth Shock. The game doesn't count "
+    .. "casts stopped by a stun. Kicks that interrupted nothing are under Missed interrupts."
+
 -- What the menu offers besides a number per player. names are the column headers.
 local VIEWS = {
     targets = {
@@ -241,6 +264,12 @@ local VIEWS = {
     deaths = {
         names = { "", "Player", "Time", "Killed by", "", "" },
         rows = Fights.Deaths, tooltip = ShowDeathTooltip, empty = "Nobody died.",
+    },
+    missed = {
+        names = { "", "Player", "Time", "Ability", "", "" },
+        rows = Fights.Missed, tooltip = ShowTryTooltip, empty = "No interrupt was missed.",
+        note = "\"Stopped nothing\": it landed, but there was no cast to cut off. Earth Shock and Feral Charge are "
+            .. "listed only if the enemy was casting.",
     },
     -- Drawn by LogChart instead of listed.
     timeline = { isChart = true, note = "Point at the chart for the numbers of a moment." },
@@ -257,6 +286,7 @@ local function CreateMenu()
     table.insert(options, { key = "hurt", name = "What hurt us" })
     table.insert(options, { key = "deaths", name = "Causes of death" })
     table.insert(options, { title = "From the combat log" })
+    table.insert(options, { key = "missed", name = "Missed interrupts" })
     table.insert(options, { key = "timeline", name = "Timeline: health" })
     table.insert(options, { key = "power", name = "Timeline: mana" })
     table.insert(options, { key = "enemies", name = "Uptime on enemies" })
@@ -265,22 +295,23 @@ local function CreateMenu()
 end
 
 local function RowName(item)
-    local player = item.player or item.death
+    local player = item.player or item.death or item.try
     if player then return UI.PlayerName(player.n, player.c) end
     return item.enemy and item.enemy.n or Fights.SpellName(item.spell.i)
 end
 
 local function UpdateRow(row, item)
-    local cells, death = row.cells, item.death
+    local cells, death, try = row.cells, item.death, item.try
+    local timed = death or try
     cells[1]:SetText(tostring(item.rank))
     cells[2]:SetText(RowName(item))
-    cells[3]:SetText(death and (death.t and Length(death.t) or "") or Number(item.value))
+    cells[3]:SetText(timed and (timed.t and Length(timed.t) or "") or Number(item.value))
     cells[4]:SetText(item.rate and Number(item.rate) or "")
     cells[5]:SetText(item.share and ("%.0f%%"):format(item.share * 100) or "")
     cells[6]:SetText(item.ofBest and ("%.0f%%"):format(item.ofBest * 100)
         or item.spell and item.spell.o and "Yes" or "")
-    row.cause:SetText(death and (death.h[1] and HitText(death.h[1]) or "Unknown")
-        .. (death.f and ns.Grey("  " .. death.f.n) or "") or "")
+    local cause = death and (death.h[1] and HitText(death.h[1]) or "Unknown") or try and try.s .. ": " .. try.r or ""
+    row.cause:SetText(cause .. (timed and timed.f and ns.Grey("  " .. timed.f.n) or ""))
 end
 
 local function CreateCells(parent, font)
@@ -355,16 +386,21 @@ local function CreateDetail(parent, pane)
             or "Nobody in this fight.")
         self.note:SetText(compares and "Of best: compared with the best of that class on a kill of this boss in "
             .. "your own records. It isn't a Warcraft Logs percentile."
+            or metric.key == "i" and COUNTED
             or not fight.e and "Time and damage per second count only the time in combat." or "")
     end
 
     function detail:ShowView(fight, view)
-        local rows, deaths = view.rows(fight), Fights.Total(fight, "x")
+        local rows, deaths, empty = view.rows(fight), Fights.Total(fight, "x"), view.empty
+        if not rows then -- it needs the combat log
+            rows, empty = {}, fight.log and "This log data is from before missed interrupts were kept. Copy it "
+                .. "again in the log viewer and add it here." or ns.LogData.WhyNone(fight)
+        end
         for index, cell in ipairs(self.cells) do cell:SetText(view.names[index]) end
         local isShort = view == VIEWS.deaths and #rows < deaths
-        self.list:SetItems(rows, isShort and "This was saved without causes of death." or view.empty)
+        self.list:SetItems(rows, isShort and "This was saved without causes of death." or empty)
         self.note:SetText(isShort and rows[1] and ("Shows %d of %d deaths: the first %s of each fight."):format(#rows,
-            deaths, Fights.MAX_DEATHS) or "")
+            deaths, Fights.MAX_DEATHS) or rows[1] and view.note or "")
     end
 
     function detail:Refresh(fight, run)
@@ -399,7 +435,8 @@ function ns.CreateLogPane(parent)
     pane.controls:SetPoint("TOPRIGHT")
     pane.filter = UI.Dropdown(pane, 170, {
         { key = "all", name = "Everything" }, { key = "raid", name = "Raids" },
-        { key = "dungeon", name = "Dungeons" }, { key = "world", name = "Open world" },
+        { key = "large", name = "Dungeons, 6+ players" }, { key = "dungeon", name = "Dungeons, 5 players" },
+        { key = "world", name = "Open world" },
     }, function() pane:Refresh() end)
     pane.filter:SetPoint("TOPLEFT", 8, -86)
     pane.list = UI.List(pane, 38, CreateFightRow(pane), UpdateFightRow(pane))

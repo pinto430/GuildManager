@@ -3,8 +3,8 @@
 A World of Warcraft: Forever addon for planning guild raids and trading within the guild.
 Data is shared directly between guild members who have the addon.
 
-**Status:** 0.6.0. The sync logic is tested in simulation, but nothing has been tested in
-the game yet. See [First test in game](#first-test-in-game).
+**Status:** 0.7.0, an early version. It is used in the game, but not yet by a whole guild or in a raid. Sharing between
+many members is only tested in simulation. See [First test in game](#first-test-in-game).
 
 ## Features
 
@@ -103,14 +103,16 @@ the game yet. See [First test in game](#first-test-in-game).
 - The game keeps adding to one combat log file, also after you stop and start or press New. It writes the last events
   late, so close the game before uploading the file.
 - A combat log you started yourself runs until you stop it. Only one person needs to record.
-- Timelines and uptimes need the combat log: open it in the log viewer (see Development), press Copy for addon, and paste
+- Timelines, uptimes and missed interrupts need the combat log: open it in the log viewer (see Development), press Copy for addon, and paste
   the text with Add log data in the Logging tab. They are added to boss fights you have stats of, and kept for the
   latest 60.
 - Addons can't read the combat log. Stats come from the game's own damage meter (Options > Advanced Options), which
-  hides its numbers during combat, so a fight appears a few seconds after it. The last 150 each of raids, dungeons and the open world are kept, on your
+  hides its numbers during combat, so a fight appears a few seconds after it. The last 150 of each kind are kept, on your
   computer only. "Of best" compares within your own records. It isn't a Warcraft Logs percentile.
 - Only abilities the game itself marks as avoidable count as avoidable damage. Causes of death are kept for the
   first 10 deaths of each boss fight, and the first 10 to a run's trash.
+- The game calls Upper Blackrock Spire a dungeon for 5 players. The Logging tab goes by the group instead, and lists
+  dungeons with more than 5 players apart. For recording the combat log automatically, they are dungeons.
 - Stats in the open world are off until you turn them on in the Logging tab, and hold only your own numbers. In a
   group there, damage by target still counts everyone who hit the enemy. Battlegrounds aren't recorded.
 - A run ends when a boss you already killed is fought again, or after 2 hours without a fight (6 in raids, 1 in the open world). Until
@@ -125,7 +127,7 @@ the game yet. See [First test in game](#first-test-in-game).
 Download the zip from the [latest release](https://github.com/pinto430/GuildManager/releases/latest) and extract its
 `GuildManager` folder into `World of Warcraft\_forever_\Interface\AddOns`, then restart the game.
 
-**To update,** do the same again, replacing the old folder. Your saved data stays. From 0.6.1 on, a chat line tells
+**To update,** do the same again, replacing the old folder. Your saved data stays. From 0.7.0 on, a chat line tells
 you when a guild member has a newer version.
 
 **With WowUp** (optional): install from a URL, and paste `https://github.com/pinto430/GuildManager`.

@@ -15,11 +15,22 @@ with `## Version` in [GuildManager.toc](GuildManager/GuildManager.toc).
 - Right-click a quest in the quest log or the tracker, or a material in the profession window: if others can give you
   what you need, the addon's icon appears. Click it to request the items from the guild. For a material, shift-click it
   to see everything that recipe needs.
+- Logging shows how many players each run had, and can list three kinds apart: raids such as Onyxia's Lair, dungeons
+  with more than 5 players such as Upper Blackrock Spire, and dungeons with 5. Runs you already have are sorted too.
+- Logging no longer counts a hunter's Feign Death as a death. Runs saved before this keep their count.
+- Logging: point at a player in the damage list of a boss fight to see how much went into the boss and how much into
+  each kind of add. New fights only, in full.
+- Combat log viewer: if adds outlive the boss, the fight lasts until they are dead, as it does in the addon.
+- Logging: a note under Interrupts says what the game counts, and Missed interrupts in the same menu lists the kicks
+  that were parried, resisted or stopped nothing. That list needs log data, as the timelines do: copy it again from the
+  new log viewer for fights that already have some. The viewer lists them for trash too.
 
 ## 0.6.1
 
+Never released by itself. Its changes came with 0.7.0.
+
 - When a guild member has a newer version, one chat line tells you, and the Info tab shows it. A button there gives
-  the download link to copy. This works from 0.6.1 on: older versions don't tell.
+  the download link to copy. Older versions don't tell.
 - The zip's name now ends in -forever, so the addon manager WowUp can recognise it.
 
 ## 0.6.0

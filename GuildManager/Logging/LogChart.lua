@@ -272,10 +272,7 @@ function ns.CreateLogChart(parent)
         self.log, self.width, self.isPower = fight.log, isUptime and NARROW or WIDE, view == "power"
         self:ShowAxis()
         if not self.log then
-            return self.list:SetItems({}, fight.isWhole and "Select one of the boss fights on the left."
-                or not fight.e and "Data from the combat log covers only boss fights."
-                or "Nothing from the combat log was added to this fight yet.\n\nOpen the log in the log viewer, "
-                .. "press Copy for addon there, and paste it here with Add log data.")
+            return self.list:SetItems({}, ns.LogData.WhyNone(fight))
         end
         self.list:SetItems(isUptime and UptimeItems(self.log, view == "enemies")
             or TimelineItems(self.log, self.isPower), "The log had no buffs or debuffs here.")

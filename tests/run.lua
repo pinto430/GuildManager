@@ -2172,7 +2172,7 @@ Test("the logging view records and shows boss fights", function()
     ClickRow(function(item) return item.fight and item.fight.tr end)
     world.Run(1)
     assert(Shows(a, "All trash in 0:20"), "trash")
-    Choose(a, "Dungeons")
+    Choose(a, "Dungeons, 5 players")
     world.Run(1)
     assert(Shows(a, "No fights yet."), "no dungeons")
     Click(a, "Raids")
@@ -2325,6 +2325,56 @@ Test("a small window controls the recording", function()
     assert(not Shows(a, "Recording"), "turned off")
 end)
 
+Test("dungeons with more than 5 players are listed apart", function()
+    local world = wow.NewWorld()
+    local a = world.Join("Anna Stone")
+    world.Run(20)
+    EnterDungeon(world, { a })
+    local Fights, members = a.ns.Fights, a.raid.members
+    local function Pull(isBoss, size)
+        for index = 2, 10 do
+            members[index] = index <= size and { name = "Member " .. string.char(64 + index), class = "MAGE" } or nil
+        end
+        if isBoss then
+            Fight(world, a, 21, 30, 0, { [0] = { { "Anna Stone", 6000 } } })
+        else
+            Trash(world, a, 10, { [0] = { { "Anna Stone", 500 } } })
+        end
+        a.inCombat = false
+        a.Fire("PLAYER_REGEN_ENABLED")
+        world.Run(15)
+    end
+    local function Kinds() return #Fights.Runs("dungeon") .. #Fights.Runs("large") .. #Fights.Runs("raid") .. " " .. Fights.Runs("all")[1].size end
+    Pull(false, 4)
+    Pull(true, 5)
+    Equal(Kinds(), "100 5", "a dungeon")
+    Pull(false, 10) -- the rest arrive
+    Equal(Kinds(), "010 10", "a large group")
+    Pull(true, 3)
+    Equal(Kinds(), "010 10", "also when some have left")
+    a.ns.ToggleWindow()
+    Click(a, "Logging")
+    world.Run(1)
+    assert(Shows(a, "10 players") and not Shows(a, "Raid of"), "in the list")
+    a.raid.kind, a.raid.map, a.raid.name = nil, 900, "Barrow Deeps"
+    Pull(true, 10)
+    Equal(Kinds(), "011 10", "a raid")
+    world.Run(1)
+    assert(Shows(a, "Raid of 10"), "marked as one")
+    Fights.Remove(Fights.List()[1])
+
+    -- Saved by an older version
+    for _, fight in ipairs(a.ns.db.fights) do
+        fight.s = nil
+        for index = 1, fight.tr and 11 or 5 do fight.p[index] = { n = "Member " .. index, c = "MAGE", d = 1 } end
+    end
+    Equal(Kinds(), "100 5", "trash also lists players who were replaced")
+    for _, fight in ipairs(a.ns.db.fights) do
+        for index = 6, 10 do fight.p[index] = { n = "Member " .. index, c = "MAGE", d = 1 } end
+    end
+    Equal(Kinds(), "010 10", "by the players of a boss fight")
+end)
+
 -- A spell in the game's meter, by or against a unit.
 local function Spell(id, amount, unit, avoidable, class)
     return { spellID = id, totalAmount = amount, isAvoidable = avoidable or false,
@@ -2334,6 +2384,44 @@ end
 local function Hit(event, name, amount, left, at, caster)
     return { event = event, spellName = name, amount = amount, currentHP = left, timestamp = at, sourceName = caster }
 end
+
+Test("a hunter's Feign Death isn't a death", function()
+    local world = wow.NewWorld()
+    local a, b = world.Join("Anna Stone", { class = "HUNTER" }), world.Join("Bert Hill")
+    world.Run(20)
+    EnterDungeon(world, { a, b })
+    local function Feign()
+        for _, isFeigning in ipairs({ true, true, false }) do
+            a.isFeigning = isFeigning
+            a.Fire("UNIT_FLAGS", "player")
+        end
+    end
+    a.recaps[1] = { Hit("SWING_DAMAGE", nil, 100, 1800, 1000, "Rat") } -- of 2000
+    a.recaps[2] = { Hit("SWING_DAMAGE", nil, 100, 900, 1000, "Rat") }
+    a.recaps[3] = { Hit("SWING_DAMAGE", nil, 700, 600, 1000, "Rat") }
+    -- Returns the recaps of the deaths it kept.
+    local function Deaths(feigns, recaps, victim)
+        local lines = {}
+        for index, recap in ipairs(recaps) do lines[index] = { victim or "Anna Stone", 0, recap = recap, at = index } end
+        local id = #a.meter + 1
+        a.Fire("ENCOUNTER_START", id, "Boss " .. id, 1, 10)
+        for _ = 1, feigns do Feign() end
+        Fight(world, a, id, 30, 1, { [0] = { { "Anna Stone", 6000 }, { "Bert Hill", 4000 } }, [9] = lines })
+        a.inCombat = false
+        a.Fire("PLAYER_REGEN_ENABLED")
+        world.Run(15)
+        local fight, kept = a.ns.Fights.List()[1], {}
+        for index, row in ipairs(a.ns.Fights.Deaths(fight)) do kept[index] = tostring(row.death.t) end
+        Equal(a.ns.Fights.Total(fight, "x"), #kept, "deaths counted and listed")
+        return table.concat(kept, " ")
+    end
+    Equal(Deaths(0, { 1, 2, 3 }), "2 3", "plenty of health left")
+    Equal(Deaths(1, { 3, 2 }), "1", "seen feigning")
+    Equal(Deaths(2, { 3 }), "1", "a deadly hit")
+    Equal(Deaths(0, { 0, 2 }), "1 2", "in doubt")
+    Equal(Deaths(1, { 0 }), "", "seen, without a recap")
+    Equal(Deaths(1, { 1 }, "Bert Hill"), "1", "only hunters feign")
+end)
 
 Test("fights keep what hurt the group, damage by target and causes of death", function()
     local world = wow.NewWorld()
@@ -2380,6 +2468,8 @@ Test("fights keep what hurt the group, damage by target and causes of death", fu
     Equal(#rows .. rows[1].enemy.n .. rows[1].share .. rows[2].enemy.n .. rows[2].value, "2Gandling0.7Rat3000", "targets")
     Equal(rows[1].enemy.p[1].n .. rows[1].enemy.p[1].a .. rows[1].enemy.p[1].c, "Anna5000WARRIOR", "who hit it")
 
+    local split = Fights.Split(fight, { n = "Bert" })
+    Equal(#split .. split[1].enemy .. split[1].amount .. split[2].enemy .. split[2].amount, "2Gandling2000Rat2000", "one player's targets")
     rows = Fights.Deaths(fight)
     Equal(#rows .. rows[1].death.n .. rows[1].death.t, "3Anna Stone30", "first death")
     local hits = rows[1].death.h
@@ -3000,6 +3090,26 @@ Test("pasted log data is added to the fight it belongs to, and drawn", function(
     Choose(a, "Damage")
     world.Run(1)
     assert(not Shows(a, "Shout") and Shows(a, "6000"), "back to a list")
+
+    -- Interrupts
+    Choose(a, "Interrupts")
+    world.Run(1)
+    assert(Shows(a, "stopped by a stun"), "what counts")
+    Choose(a, "Missed interrupts")
+    world.Run(1)
+    assert(Shows(a, "from before missed interrupts"), "log data of an older version")
+    local missed = LogText('{"v":1,"f":[' .. Entry(21, list[2].at, ',"m":[{"n":"Anna Stone","s":"Kick","e":"Boss","r":"Parried","t":15.5},5]')
+        .. "]}")
+    Equal(table.concat({ LogData.Add(missed) }, " "), "1 0 0", "replaces the older data")
+    Equal(table.concat({ LogData.Add(text) }, " "), "0 1 2", "which doesn't come back")
+    local older = LogText('{"v":1,"f":[' .. Entry(21, list[2].at):gsub('"l":60', '"l":50') .. "]}")
+    Equal(table.concat({ LogData.Add(older) }, " "), "0 1 0", "nor if its fight ended with the boss")
+    world.Run(1)
+    assert(Shows(a, "Kick: Parried") and Shows(a, "0:15") and Shows(a, "no cast to cut off"), "a missed interrupt")
+    PointAtAll()
+    local whole = a.ns.Fights.Missed(a.ns.Fights.Whole(a.ns.Fights.Runs("all")[1]))
+    Equal(#whole .. whole[1].try.c .. whole[1].try.f.n, "1WARRIORBoss 21", "of the whole run")
+    Equal(a.ns.Fights.Missed(list[1]), nil, "a fight without log data")
 
     -- The paste window
     list[2].log = nil

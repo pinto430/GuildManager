@@ -35,6 +35,6 @@ read_globals = {
     "IsModifiedClick", "PanelTemplates_SetNumTabs", "PanelTemplates_SetTab",
     "PanelTemplates_TabResize", "StaticPopup_ShowCustomGenericConfirmation",
     "StaticPopup_ShowCustomGenericInputBox", "UnitClass",
-    "UnitGUID", "UnitIsGroupLeader", "UnitIsInMyGuild", "UnitLevel", "UnitName", "date", "hooksecurefunc", "issecretvalue",
+    "UnitGUID", "UnitIsFeignDeath", "UnitIsGroupLeader", "UnitIsInMyGuild", "UnitLevel", "UnitName", "date", "hooksecurefunc", "issecretvalue",
     "strtrim", "time", "tinsert",
 }

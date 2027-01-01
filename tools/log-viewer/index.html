@@ -94,7 +94,9 @@ textarea { box-sizing: border-box; width: 100%; margin-top: 8px; background: #10
         <p class="quiet" data-view="uptime">Uptime is the share of the time the target was there: for an enemy from its first damage to its death or the end of the fight. Several enemies of the same name are added up, and their strip shows when any of them had it.</p>
         <div data-view="table"><table><thead id="head"></thead><tbody id="rows"></tbody></table>
         <p id="nothing" class="quiet">Nobody has any in this fight.</p>
-        <p class="quiet">Click a name for their spells. Damage leaves out overkill. Between bosses, only the time in combat counts, and strangers nearby are part of that. Absorbs aren't counted yet.</p></div>
+        <p class="quiet" data-metric="interrupts">Counts casts that were cut off by an ability such as Kick, Shield Bash or Earth Shock. A cast stopped by a stun doesn't count: the game doesn't log it as an interrupt.</p>
+        <p class="quiet" data-metric="missed">Kick, Pummel, Shield Bash, Counterspell, Silence and Spell Lock when they interrupted nothing. "Stopped nothing" means it landed, but there was no cast to cut off. Earth Shock and Feral Charge have other uses, so they are listed only if the enemy was casting. Needs a log of the English game.</p>
+        <p class="quiet" data-metric="damage healing taken deaths interrupts dispels">Click a name for their spells. Damage leaves out overkill. Between bosses, only the time in combat counts, and strangers nearby are part of that. Absorbs aren't counted yet.</p></div>
     </div>
     <details class="check"><summary>Format check</summary>
         <p class="quiet">What this file's lines look like, with one example of each kind. Player names are replaced. Names of pets may remain.</p>

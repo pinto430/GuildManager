@@ -27,14 +27,29 @@ function showFights() {
         const button = make("button", undefined, "fight" + (fight === selected ? " selected" : ""));
         const result = fight.isKill === null ? "" : fight.isKill ? "Kill" : "Wipe";
         button.append(make("strong", fight.name), make("span", result, result.toLowerCase()),
-            make("small", [fight.zone, log.recording > 1 && "recording " + fight.recording, new Date(fight.start).toLocaleString(), length(fight)].filter(Boolean).join(", ")));
+            make("small", [fight.zone, fight.isBoss && log.playersIn(fight, false).length + " players", log.recording > 1 && "recording " + fight.recording, new Date(fight.start).toLocaleString(), length(fight)].filter(Boolean).join(", ")));
         button.addEventListener("click", () => { selected = fight; refresh(); });
         return button;
     });
     $("fights").replaceChildren(...(items.length ? items : [make("p", "No fights of your group were found in this file.")]));
 }
 
+function showMissed() {
+    const rows = selected ? LogReader.missedInterrupts(log, selected, withStrangers()) : [];
+    const line = (tag, texts) => {
+        const row = make("tr");
+        row.append(...texts.map((text) => make(tag, text)));
+        return row;
+    };
+    $("head").replaceChildren(line("th", ["Player", "Time", "Ability", "Result"]));
+    $("rows").replaceChildren(...rows.map((row) => line("td", [row.name, Math.floor(row.second / 60) + ":"
+        + String(Math.floor(row.second % 60)).padStart(2, "0"), `${row.spell} on ${row.enemy}`, row.reason])));
+    $("nothing").hidden = rows.length > 0;
+}
+
 function showTable() {
+    for (const element of document.querySelectorAll("[data-metric]")) element.hidden = !element.dataset.metric.split(" ").includes($("metric").value);
+    if ($("metric").value === "missed") return showMissed();
     const metric = METRICS.find((entry) => entry.key === $("metric").value);
     const rows = selected ? LogReader.table(log, selected, metric.key, withStrangers()) : [];
     const head = make("tr");
@@ -118,6 +133,7 @@ async function copyForAddon() {
 }
 
 for (const metric of METRICS) $("metric").append(new Option(metric.name, metric.key));
+$("metric").append(new Option("Missed interrupts", "missed"));
 for (const id of ["view", "metric", "what", "target", "kind"]) $(id).addEventListener("change", showView);
 let resizing;
 window.addEventListener("resize", () => {

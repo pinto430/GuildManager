@@ -9,10 +9,11 @@ local _, ns = ...
 local Fights = {}
 ns.Fights = Fights
 
-local MAX_FIGHTS = 150 -- of raids, again of dungeons, and again of the open world
+local MAX_FIGHTS = 150 -- of each kind, such as raids
+local DUNGEON_SIZE = 5 -- players in a regular group
 local MAX_SPELLS = 5 -- per player and kind of number
 local MAX_LISTED = 20 -- spells that hurt the group, and enemies, per fight
-local MAX_ATTACKERS = 5 -- per enemy
+local MAX_ATTACKERS = 40 -- per enemy
 local MAX_HITS = 5 -- per death
 Fights.MAX_DEATHS = 10 -- per fight
 local READ_DELAY, RETRY_DELAY = 2, 5
@@ -42,7 +43,7 @@ local AnySecret = ns.AnySecret
 -- Saved fights, oldest first:
 --   { e encounter ID, n boss, z place, at time it ended, k true for a kill, l length in seconds,
 --     d true for a dungeon, o true for the open world, v and vn number and name of the difficulty,
---     run number of the run,
+--     run number of the run, s size of the group (since 0.7.0),
 --     p players { n name, c class, one number per metric key,
 --       ds, hs, as, ts, os top spells of the metric before the s, as "spell ID:amount ..." },
 --     w spells that hurt the group { i spell ID, a amount, u enemy or "" for several, o true if avoidable },
@@ -68,15 +69,22 @@ function Fights.List()
     return list
 end
 
--- "raid", "dungeon" or "world"
-local function Kind(fight)
-    return fight.o and "world" or fight.d and "dungeon" or "raid"
+-- How many players were there. Trash of older versions doesn't tell, as it also lists those who were replaced.
+local function Size(fight)
+    return fight.s or not fight.tr and #fight.p or 0
 end
 
--- Fights grouped by run, newest first: { id, z, d, o, vn, at, fights, kills, wipes }. Fights are in the
--- order they happened, with trash last. filter: "all", "raid", "dungeon" or "world".
+-- What a fight or run is: "raid" for what the game calls one, "large" for a dungeon with a larger group, "dungeon" or
+-- "world". The game calls Upper Blackrock Spire a dungeon for 5, also with 10 players in it, so the group decides.
+local function Kind(fight, size)
+    if fight.o then return "world" end
+    return not fight.d and "raid" or size > DUNGEON_SIZE and "large" or "dungeon"
+end
+
+-- Fights grouped by run, newest first: { id, z, d, o, vn, at, size, kind, fights, kills, wipes }. Fights are in the
+-- order they happened, with trash last. filter: "all" or a kind, see Kind.
 function Fights.Runs(filter)
-    local runs, byId, last = {}, {}, nil
+    local all, runs, byId, last = {}, {}, {}, nil
     for _, fight in ipairs(Saved()) do
         local id = fight.run
         if not id then -- saved by the first 0.6.0
@@ -86,18 +94,20 @@ function Fights.Runs(filter)
         local run = byId[id]
         if not run then
             run = {
-                id = id, z = fight.z, d = fight.d, o = fight.o, vn = fight.vn, at = 0,
+                id = id, z = fight.z, d = fight.d, o = fight.o, vn = fight.vn, at = 0, size = 0,
                 fights = {}, kills = 0, wipes = 0,
             }
             byId[id] = run
-            if filter == "all" or filter == Kind(fight) then table.insert(runs, run) end
+            table.insert(all, run)
         end
         table.insert(run.fights, fight)
-        run.at = math.max(run.at, fight.at)
+        run.at, run.size = math.max(run.at, fight.at), math.max(run.size, Size(fight))
         if fight.k then run.kills = run.kills + 1 elseif fight.e then run.wipes = run.wipes + 1 end
         if not fight.run then last = run end
     end
-    for _, run in ipairs(runs) do
+    for _, run in ipairs(all) do
+        run.kind = Kind(run, run.size)
+        if filter == "all" or filter == run.kind then table.insert(runs, run) end
         table.sort(run.fights, function(a, b)
             if a.tr ~= b.tr then return b.tr == true end
             return a.at < b.at
@@ -112,7 +122,7 @@ end
 
 -- The run of a raid by its name and the times of its first and last kill, or nil.
 function Fights.RunDuring(name, start, finish)
-    for _, run in ipairs(Fights.Runs("raid")) do
+    for _, run in ipairs(Fights.Runs("all")) do
         for _, fight in ipairs(run.z == name and run.fights or {}) do
             if fight.at >= start - 60 and fight.at <= finish + 60 then return run end
         end
@@ -166,7 +176,8 @@ local function Cut(list, count)
 end
 
 -- Everything in a run added up, as if it were one fight. Its length is the time in combat.
--- Its deaths also have f, the fight they were in.
+-- Its deaths also have f, the fight they were in, and so do its missed interrupts in m. m is nil if none of its
+-- fights has log data with them.
 function Fights.Whole(run)
     local whole = {
         n = "Whole run", z = run.z, d = run.d, o = run.o, at = run.at,
@@ -180,6 +191,11 @@ function Fights.Whole(run)
         for _, death in ipairs(fight.y or {}) do
             table.insert(whole.y, { n = death.n, c = death.c, t = death.t, h = death.h, f = fight })
         end
+        for _, try in ipairs(fight.log and fight.log.m or {}) do
+            whole.m = whole.m or {}
+            table.insert(whole.m, { n = try.n, s = try.s, e = try.e, r = try.r, t = try.t, f = fight })
+        end
+        if fight.log and fight.log.m then whole.m = whole.m or {} end
     end
     return whole
 end
@@ -288,10 +304,38 @@ function Fights.Targets(fight)
     return rows
 end
 
+-- A player's damage by target, most first, as { enemy, amount }. Empty if there was only one enemy.
+function Fights.Split(fight, player)
+    local list = {}
+    for _, enemy in ipairs(fight.g and fight.g[2] and fight.g or {}) do
+        for _, attacker in ipairs(enemy.p or {}) do
+            if attacker.n == player.n then table.insert(list, { enemy = enemy.n, amount = attacker.a }) end
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.amount ~= b.amount then return a.amount > b.amount end
+        return a.enemy < b.enemy
+    end)
+    return list
+end
+
 -- Deaths in the order they happened, as rows { rank, death }. death is an entry of y.
 function Fights.Deaths(fight)
     local rows = {}
     for index, death in ipairs(fight.y or {}) do rows[index] = { rank = index, death = death } end
+    return rows
+end
+
+-- Missed interrupts from the combat log, as rows { rank, try }. try is as in LogData, with c, the player's class.
+-- Returns nil if the log data has none of them, which isn't the same as an empty list.
+function Fights.Missed(fight)
+    local tries, classes, rows = fight.m or fight.log and fight.log.m, {}, {}
+    if not tries then return nil end
+    for _, player in ipairs(fight.p) do classes[player.n] = player.c end
+    for index, try in ipairs(tries) do
+        rows[index] = { rank = index, try = {
+            n = try.n, c = classes[try.n], s = try.s, e = try.e, r = try.r, t = try.t, f = try.f } }
+    end
     return rows
 end
 
@@ -368,7 +412,7 @@ end
 
 local current -- the fight going on: { e, startedAt, session }
 local pending = {} -- ended, but not read yet
-local trash = {} -- [meter's session ID] = { here, run, updatedAt, triedAt } of fights without a boss
+local trash = {} -- [meter's session ID] = { here, run, startedAt, updatedAt, triedAt } of fights without a boss
 local copied = {} -- [meter's session ID] = true once read
 
 -- The number of the run a fight in this place belongs to. A boss that was already killed means the
@@ -524,8 +568,71 @@ local function ReadHits(recapID)
     return hits
 end
 
+-- The game's meter lists a hunter's Feign Death as a death. Nothing in the list tells them apart, so this
+-- remembers when hunters of the group were seen feigning.
+local feigned = {} -- [GUID] = { isNow, times }
+local MAX_FEIGNS = 100
+local FEIGN_MARGIN = 2 -- seconds a fight's start and end may be off
+
+local function WatchFeign(unit)
+    if issecretvalue(unit) or not unit then return end
+    local guid, _, class = UnitGUID(unit), UnitClass(unit)
+    if AnySecret(guid, class) or not guid or class ~= "HUNTER" then return end
+    local isNow = UnitIsFeignDeath(unit)
+    if issecretvalue(isNow) then return end
+    local seen = feigned[guid] or { times = {} }
+    if isNow and not seen.isNow then
+        table.insert(seen.times, GetTime())
+        if #seen.times > MAX_FEIGNS then table.remove(seen.times, 1) end
+    end
+    seen.isNow, feigned[guid] = isNow, seen
+end
+
+local function CountFeigns(guid, from, to)
+    local count = 0
+    for _, time in ipairs(from and to and feigned[guid] and feigned[guid].times or {}) do
+        if time >= from - FEIGN_MARGIN and time <= to + FEIGN_MARGIN then count = count + 1 end
+    end
+    return count
+end
+
+-- The share of health the last hit before a death left, or nil if it isn't known.
+local function HealthLeft(recapID)
+    if AnySecret(recapID) or not recapID or recapID == 0 then return nil end
+    local events, health = C_DeathRecap.GetRecapEvents(recapID), C_DeathRecap.GetRecapMaxHealth(recapID)
+    local last = not issecretvalue(events) and events and events[1]
+    if not last or AnySecret(last.currentHP, last.amount, health) then return nil end
+    if not last.currentHP or not last.amount or not health or health <= 0 then return nil end
+    return (last.currentHP - last.amount) / health
+end
+
+-- Takes a hunter's feigned deaths out of a list of deaths: those with at least half the health left, and as
+-- many as were seen during the fight. A death by a hit that took all the health stays, and so does any in doubt.
+local function DropFeigned(deaths, from, to)
+    local byHunter = {}
+    for _, death in ipairs(deaths) do
+        if death.c == "HUNTER" then
+            death.left = HealthLeft(death.recap)
+            byHunter[death.guid] = byHunter[death.guid] or {}
+            table.insert(byHunter[death.guid], death)
+        end
+    end
+    for guid, list in pairs(byHunter) do
+        local count = CountFeigns(guid, from, to)
+        table.sort(list, function(a, b) return (a.left or 0.01) > (b.left or 0.01) end)
+        for index, death in ipairs(list) do
+            local left = death.left or 0.01
+            death.isFeigned = left >= 0.5 or index <= count and left > 0
+        end
+    end
+    for index = #deaths, 1, -1 do
+        if deaths[index].isFeigned then table.remove(deaths, index) end
+    end
+end
+
 -- Copies a session. Returns nil while the game still hides the numbers, or { p, w, g, y } as in a saved
 -- fight and the length of the session. fight.roster has the group; with fight.isOwn it is only the player.
+-- The fight lasted from fight.from to fight.to, if known.
 local function ReadSession(fight, sessionID)
     local players, byGUID, hurt, deaths, length = {}, {}, {}, {}, nil
     for _, metric in ipairs(Fights.METRICS) do
@@ -548,19 +655,24 @@ local function ReadSession(fight, sessionID)
                         byGUID[guid] = player
                         table.insert(players, player)
                     end
-                    -- The list of deaths has one line per death.
-                    local value = metric.key == "x" and 1 or math.floor(amount + 0.5)
-                    player[metric.key] = (player[metric.key] or 0) + value
-                    if metric.key == "x" then
+                    if metric.key == "x" then -- one line per death
                         local at = source.deathTimeSeconds
                         table.insert(deaths, {
-                            n = member.n, c = member.c, recap = source.deathRecapID,
+                            guid = guid, n = member.n, c = member.c, recap = source.deathRecapID,
                             t = not issecretvalue(at) and at and at >= 0 and math.floor(at) or nil,
                         })
+                    else
+                        player[metric.key] = (player[metric.key] or 0) + math.floor(amount + 0.5)
                     end
                 end
             end
         end
+    end
+    DropFeigned(deaths, fight.from, fight.to)
+    for _, death in ipairs(deaths) do
+        local player = byGUID[death.guid]
+        player.x = (player.x or 0) + 1
+        death.guid, death.left, death.isFeigned = nil, nil, nil
     end
     for _, player in ipairs(players) do
         for _, metric in ipairs(Fights.METRICS) do
@@ -588,7 +700,7 @@ end
 local function Trim(saved, kind)
     local count, oldest, oldestKill = 0, nil, nil
     for index, fight in ipairs(saved) do
-        if Kind(fight) == kind then
+        if Kind(fight, Size(fight)) == kind then
             count = count + 1
             if fight.k then oldestKill = oldestKill or index else oldest = oldest or index end
         end
@@ -601,7 +713,7 @@ local function NewFight(here, run)
     local difficulty = here.difficultyName
     return {
         z = here.name, d = here.type == "party" or nil, o = here == WORLD or nil,
-        v = here.difficulty, run = run.id, at = ns.Now(),
+        v = here.difficulty, run = run.id, at = ns.Now(), s = math.max(1, GetNumGroupMembers()),
         vn = difficulty ~= "" and difficulty or nil,
     }
 end
@@ -611,7 +723,7 @@ local function Save(fight, read, length)
     result.l = math.max(1, math.floor((length or fight.length or 0) + 0.5))
     result.p, result.w, result.g, result.y = read.p, read.w, read.g, read.y
     table.insert(saved, result)
-    Trim(saved, Kind(result))
+    Trim(saved, Kind(result, Size(result)))
     ns.Fire("changed")
 end
 
@@ -625,6 +737,7 @@ local function SaveTrash(entry, read, length)
         sum.n, sum.tr, sum.l, sum.p = "Trash", true, 0, {}
         table.insert(saved, sum)
     end
+    sum.s = math.max(sum.s or 1, GetNumGroupMembers())
     sum.at, sum.l = ns.Now(), sum.l + math.floor((length or 0) + 0.5)
     AddPlayers(sum, read.p)
     sum.w = Cut(AddEntries(sum.w, read.w, "i"), MAX_LISTED)
@@ -635,7 +748,7 @@ local function SaveTrash(entry, read, length)
         table.insert(sum.y, death)
     end
     Cut(sum.y, Fights.MAX_DEATHS)
-    Trim(saved, Kind(sum))
+    Trim(saved, Kind(sum, Size(sum)))
     ns.Fire("changed")
 end
 
@@ -654,7 +767,8 @@ local function ReadTrash()
         if GetTime() - entry.updatedAt >= QUIET_TIME then
             entry.triedAt = entry.triedAt or GetTime()
             local isWorld = entry.here == WORLD
-            local read, length = ReadSession({ roster = isWorld and own or roster, isOwn = isWorld }, id)
+            local read, length = ReadSession({ roster = isWorld and own or roster, isOwn = isWorld,
+                from = entry.startedAt, to = entry.updatedAt }, id)
             if read or GetTime() - entry.triedAt > GIVE_UP then
                 trash[id], copied[id] = nil, true
                 if read and read.p[1] then (isWorld and SaveWorld or SaveTrash)(entry, read, length) end
@@ -698,7 +812,9 @@ function handlers.DAMAGE_METER_COMBAT_SESSION_UPDATED(_, sessionID)
     if issecretvalue(sessionID) or sessionID == 0 then return end -- 0 is the overall session
     if current then
         current.session = sessionID
-        trash[sessionID] = nil -- the pull began before the boss did
+        if trash[sessionID] then -- the pull began before the boss did
+            current.pulledAt, trash[sessionID] = trash[sessionID].startedAt, nil
+        end
         return
     elseif trash[sessionID] then
         trash[sessionID].updatedAt = GetTime()
@@ -713,7 +829,7 @@ function handlers.DAMAGE_METER_COMBAT_SESSION_UPDATED(_, sessionID)
     -- Battlegrounds are neither.
     if here == nil and ns.db.recordWorldFights and select(2, GetInstanceInfo()) == "none" then here = WORLD end
     if not here then return end
-    trash[sessionID] = { here = here, run = RunFor(here), updatedAt = GetTime() }
+    trash[sessionID] = { here = here, run = RunFor(here), startedAt = GetTime(), updatedAt = GetTime() }
     ns.Soon(RETRY_DELAY, ReadPending)
 end
 
@@ -736,10 +852,13 @@ function handlers.ENCOUNTER_END(encounterID, name, _, _, success)
     table.insert(pending, {
         n = name, result = result,
         length = started and GetTime() - started.startedAt, session = started and started.session,
+        from = started and (started.pulledAt or started.startedAt), to = GetTime(),
         roster = Roster(),
     })
     ns.Soon(READ_DELAY, ReadPending)
 end
+
+handlers.UNIT_FLAGS = WatchFeign
 
 -- Whoever leaves during a boss fight may never hear that it ended.
 function handlers.PLAYER_ENTERING_WORLD() current = nil end

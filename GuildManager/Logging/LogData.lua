@@ -62,6 +62,11 @@ local function Unit(unit)
     return { n = Name(unit.n), b = unit.b == 1 or nil, r = List(unit.r, MAX_ENTRIES, Aura) }
 end
 
+local function Missed(try)
+    if type(try) ~= "table" then return nil end
+    return { n = Name(try.n), s = Name(try.s), e = Name(try.e), r = Name(try.r), t = Second(try.t) }
+end
+
 local function Log(fight)
     local seconds = type(fight) == "table" and ns.CleanInteger(fight.l, 1, MAX_LENGTH)
     local step = seconds and ns.CleanInteger(fight.s, 1, MAX_LENGTH)
@@ -71,6 +76,7 @@ local function Log(fight)
         d = List(fight.d, MAX_COLUMNS, Amount), t = List(fight.t, MAX_COLUMNS, Amount),
         h = List(fight.h, MAX_COLUMNS, Amount), p = List(fight.p, MAX_ENTRIES, Player),
         a = List(fight.a, MAX_ENTRIES, Ability), u = List(fight.u, MAX_ENTRIES, Unit),
+        m = type(fight.m) == "table" and List(fight.m, MAX_ENTRIES, Missed) or nil, -- older texts have none
     }
 end
 
@@ -105,7 +111,7 @@ function LogData.Add(text)
         local fight = log and type(entry.at) == "number" and FindFight(entry.e, entry.at)
         if not fight then
             unmatched = unmatched + 1
-        elseif fight.log and fight.log.l == log.l then
+        elseif fight.log and (fight.log.m and not log.m or fight.log.l == log.l and (fight.log.m or not log.m)) then
             known = known + 1
         else
             fight.log, added = log, added + 1
@@ -131,6 +137,14 @@ function LogData.Summary(added, known, unmatched)
         text = text .. (" %s skipped, because you have no saved stats of them."):format(ns.Count(unmatched, "fight"))
     end
     return text
+end
+
+-- Why a fight has no data from the log, for the player.
+function LogData.WhyNone(fight)
+    return fight.isWhole and "Select one of the boss fights on the left."
+        or not fight.e and "Data from the combat log covers only boss fights."
+        or "Nothing from the combat log was added to this fight yet.\n\nOpen the log in the log viewer, "
+        .. "press Copy for addon there, and paste it here with Add log data."
 end
 
 -- A level from 0 to 1 of a player's health or power in a column, or nil if it isn't known.

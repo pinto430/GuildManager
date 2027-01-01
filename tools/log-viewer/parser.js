@@ -33,6 +33,14 @@ const isGuid = (text) => text === NO_GUID || /^[A-Z][A-Za-z]+-[0-9A-F-]+$/.test(
 const isPlayer = (guid) => guid !== undefined && guid.startsWith("Player-");
 const IN_GROUP = 0x7;          // of a unit's flags: the player's own, in the party, or in the raid
 const LONGEST_PAUSE = 10000;   // milliseconds without damage or healing that still count as combat
+// Abilities made for interrupting, and ones used just as much for other things. By name, so only in English logs.
+const INTERRUPTS = new Set(["Counterspell", "Kick", "Pummel", "Shield Bash", "Silence", "Silencing Shot", "Spell Lock"]);
+const PART_TIME_INTERRUPTS = new Set(["Earth Shock", "Feral Charge"]);
+const LONGEST_CAST = 4000;     // milliseconds after its start that an enemy's cast may still be going on
+const INTERRUPT_DELAY = 1000;  // most milliseconds between such an ability and what came of it
+const MISSES = { ABSORB: "Absorbed", BLOCK: "Blocked", DEFLECT: "Deflected", DODGE: "Dodged", EVADE: "Evaded", IMMUNE: "Immune",
+    MISS: "Missed", PARRY: "Parried", REFLECT: "Reflected", RESIST: "Resisted" };
+const LONGEST_LULL = 5000;     // milliseconds without a hit by or on an add after which it is out of the fight
 const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600]; // seconds one column of the timeline may cover
 const POWERS = { 0: "Mana", 1: "Rage", 2: "Focus", 3: "Energy" };
 
@@ -121,6 +129,8 @@ class LogReader {
         this.time = 0;             // of the latest event
         this.began = 0;            // when the current recording did
         this.seen = new Map();     // GUID -> when it first appeared in this recording
+        this.casting = new Map();  // GUID of an enemy -> when it began the cast that isn't finished yet
+        this.lastTry = new Map();  // GUID of a player or pet -> its latest try at interrupting
         this.auras = new Map();    // GUID -> Map of { spell, source, isDebuff, parts: [{ from, to }] }
     }
 
@@ -144,6 +154,7 @@ class LogReader {
             this.forget();
         }
         if (entry.event !== "COMBAT_LOG_VERSION") this.time = entry.time;
+        if (this.bosses.some((fight) => fight.adds)) this.dropFinished(entry.time);
         const handler = LogReader.handlers[entry.event];
         if (handler) handler.call(this, entry);
         else this.combat(entry);
@@ -160,11 +171,14 @@ class LogReader {
     newFight(name, time, isBoss) {
         const fight = {
             name, zone: this.zone, recording: this.recording, encounter: null, start: time, end: time, active: 0, isBoss, isKill: null,
+            endedAt: null,      // when the boss died or won. Its adds can make the fight last until later.
+            adds: null,         // GUIDs of those, once the boss is dead
             players: new Map(),
             series: new Map(),  // player's GUID -> what they did and how they were, by second of the fight
             enemies: new Map(), // GUID -> { name, amount: damage by the group, from, to, isDead }
             casts: [],          // by anything but players: { time, guid, spell }
             deaths: [],         // of players: { time, guid }
+            tries: [],          // at interrupting: { time, guid: the player's, spell, target, enemy, isCasting, result }
         };
         this.fights.push(fight);
         return fight;
@@ -181,7 +195,7 @@ class LogReader {
         for (const fight of this.current()) {
             const pause = time - fight.end;
             if (pause > 0 && pause <= LONGEST_PAUSE) fight.active += pause;
-            fight.end = time;
+            if (!fight.adds) fight.end = time;
         }
         return this.current();
     }
@@ -241,6 +255,35 @@ class LogReader {
         }
     }
 
+    // Remembers that a player or pet used an ability that interrupts.
+    tries(time, data) {
+        const guid = this.playerOf(data.sourceGUID), spell = data.spellName;
+        if (!guid || this.playerOf(data.destGUID) || !INTERRUPTS.has(spell) && !PART_TIME_INTERRUPTS.has(spell)) return;
+        const entry = {
+            time, guid, spell, target: data.destGUID, enemy: data.destName, result: null,
+            isCasting: time - this.casting.get(data.destGUID) <= LONGEST_CAST,
+        };
+        this.lastTry.set(data.sourceGUID, entry);
+        for (const fight of this.current()) fight.tries.push(entry);
+    }
+
+    // What came of it. An interrupt is logged under another name for some abilities, such as Silence.
+    tried(time, data, result) {
+        const entry = this.lastTry.get(data.sourceGUID);
+        if (!entry || entry.target !== data.destGUID || time - entry.time > INTERRUPT_DELAY) return;
+        if (result === "Interrupted" || !entry.result && entry.spell === data.spellName) entry.result = result;
+    }
+
+    // Tries that interrupted nothing: [{ second, name, spell, enemy, reason }]. Abilities with other uses count only
+    // while the enemy was casting.
+    static missedInterrupts(reader, fight, withStrangers) {
+        return fight.tries.filter((entry) => entry.result !== "Interrupted" && (withStrangers || reader.group.has(entry.guid))
+            && (entry.isCasting || !PART_TIME_INTERRUPTS.has(entry.spell))).map((entry) => ({
+            second: (entry.time - fight.start) / 1000, name: reader.names.get(entry.guid) || entry.guid,
+            spell: entry.spell, enemy: entry.enemy, reason: entry.result || "Stopped nothing",
+        }));
+    }
+
     // Remembers something the group fights.
     enemy(time, guid, name, amount) {
         for (const { enemies } of this.fightsAt(time)) {
@@ -249,6 +292,19 @@ class LogReader {
             enemy.amount += amount;
             enemy.to = Math.max(enemy.to, time);
         }
+        this.extend(time, guid);
+    }
+
+    // A boss that is dead while its adds fight on stays a fight until they are dead too.
+    extend(time, guid) {
+        for (const fight of this.bosses) if (fight.adds && fight.adds.has(guid)) fight.end = Math.max(fight.end, time);
+    }
+
+    dropFinished(time) {
+        this.bosses = this.bosses.filter((fight) => !fight.adds || [...fight.adds].some((guid) => {
+            const add = fight.enemies.get(guid);
+            return !add.isDead && time - add.to <= LONGEST_LULL;
+        }));
     }
 
     // Follows buffs and debuffs. One that is refreshed or removed without having been applied was there before
@@ -315,10 +371,18 @@ class LogReader {
             const amount = data.rest[LAYOUT.heal.amount] - (Number(data.rest[LAYOUT.heal.overhealing]) || 0);
             this.count(time, data.sourceGUID, "healing", amount, spell);
         } else if (event === "SPELL_INTERRUPT") {
+            this.tried(time, data, "Interrupted");
+            this.casting.delete(data.destGUID);
             this.count(time, data.sourceGUID, "interrupts", 1, spell);
         } else if (event === "SPELL_DISPEL") {
             this.count(time, data.sourceGUID, "dispels", 1, spell);
+        } else if (event === "SPELL_MISSED") {
+            this.tried(time, data, MISSES[data.rest[0]] || "Missed");
+        } else if (event === "SPELL_CAST_START") {
+            if (!this.playerOf(data.sourceGUID)) this.casting.set(data.sourceGUID, time);
         } else if (event === "SPELL_CAST_SUCCESS") {
+            this.tries(time, data);
+            this.casting.delete(data.sourceGUID);
             if (!this.playerOf(data.sourceGUID)) {
                 for (const fight of this.current()) fight.casts.push({ time, guid: data.sourceGUID, spell });
             }
@@ -338,6 +402,7 @@ class LogReader {
     }
 
     died(entry) {
+        if (entry.fields[entry.fields.length - 1] === "1") return; // a hunter's Feign Death
         const [guid, name, flags] = ["destGUID", "destName", "destFlags"].map((key) => entry.fields[LAYOUT.base.indexOf(key)]);
         if (isPlayer(guid)) {
             this.meet(guid, name, flags);
@@ -351,6 +416,7 @@ class LogReader {
                 const enemy = enemies.get(guid);
                 if (enemy) [enemy.to, enemy.isDead] = [entry.time, true];
             }
+            this.extend(entry.time, guid);
             this.endAuras(guid, entry.time);
         }
     }
@@ -524,16 +590,22 @@ LogReader.handlers = {
     ENCOUNTER_START(entry) {
         const fight = this.newFight(entry.fields[1], entry.time, true);
         fight.encounter = Number(entry.fields[0]);
-        this.bosses = [...this.bosses.filter((other) => other.encounter !== fight.encounter), fight];
+        this.bosses = [...this.bosses.filter((other) => !other.adds && other.encounter !== fight.encounter), fight];
         this.other = null;
     },
     ENCOUNTER_END(entry) {
         const encounter = Number(entry.fields[0]);
         const fight = this.bosses.find((boss) => boss.encounter === encounter) || this.newFight(entry.fields[1], entry.time, true);
         fight.encounter = encounter;
-        fight.end = entry.time;
+        fight.end = fight.endedAt = entry.time;
         fight.isKill = entry.fields[4] === "1";
-        this.bosses = this.bosses.filter((boss) => boss !== fight);
+        // With another boss still up, the adds are as likely that one's.
+        if (fight.isKill && this.bosses.length === 1) {
+            fight.adds = new Set(fight.enemies.keys());
+            this.dropFinished(entry.time);
+        } else {
+            this.bosses = this.bosses.filter((boss) => boss !== fight);
+        }
     },
     COMBATANT_INFO() {}, // TO DO: class, spec and gear of each player
 };

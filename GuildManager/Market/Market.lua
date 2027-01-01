@@ -209,7 +209,10 @@ local function Resolve(listing, name, isDone)
             data.it = { i = item.i, n = item.n, q = left }
             data.rx = ns.Copy(listing.d.rx or {})
             data.rx[name] = entry.claim.r
-            if data.mx then data.mx[name] = nil end
+            if data.mx then
+                data.mx = ns.Copy(data.mx)
+                data.mx[name] = nil
+            end
             Store.Put("L", listing.id, nil, data, listing.e)
             return
         end
@@ -229,7 +232,7 @@ function Market.MarkMailed(listing, entry, quantity)
     local mailed = entry.mailed + quantity
     if listing.d.ty == "s" then
         local data = ns.Copy(listing.d)
-        data.mx = data.mx or {}
+        data.mx = ns.Copy(data.mx or {})
         data.mx[entry.name] = mailed
         Store.Put("L", listing.id, nil, data, listing.e)
     else

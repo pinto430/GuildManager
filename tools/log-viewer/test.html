@@ -20,7 +20,7 @@ function equal(actual, expected, name) {
         equal(new Date(parseLine('4/9 05:05:01.824  X,1', 2026).time).getFullYear(), 2026, "line without a year");
         equal(parseLine("not a log"), null, "other text");
         const reader = await readLog(new Blob([SAMPLE + "garbage"]), new LogReader(2026), () => {});
-        equal([reader.lines, reader.unreadCount], [28, 1], "lines");
+        equal([reader.lines, reader.unreadCount], [31, 1], "lines");
         equal(reader.fights.map((fight) => [fight.name, fight.zone, fight.isKill, fight.recording]),
             [["Outside boss fights", "Scholomance", null, 1], ["Kirtonos, the Herald", "Scholomance", true, 1],
                 ["Outside boss fights", "Scholomance", null, 1], ["Outside boss fights", "Scholomance", null, 2]], "fights");
@@ -69,6 +69,32 @@ function equal(actual, expected, name) {
             hit(16, 200), '4/9 20:00:20.000  ENCOUNTER_END,1,"First",1,5,1,10000', hit(25, 400), '4/9 20:00:30.000  ENCOUNTER_END,2,"Second",1,5,1,15000']) two.add(line);
         equal(two.fights.map((fight) => [fight.name, LogReader.seconds(fight), LogReader.table(two, fight, "damage", true)[0].amount]),
             [["First", 10, 300], ["Second", 15, 600]], "bosses that overlap");
+        // Missed interrupts
+        equal(LogReader.missedInterrupts(reader, boss, false).map((row) => [row.second, row.name, row.spell, row.enemy, row.reason]),
+            [[15, "Bert Hill", "Pummel", "Kirtonos, the Herald", "Parried"]], "a missed interrupt");
+        equal(sent.m, [{ n: "Bert Hill", s: "Pummel", e: "Kirtonos, the Herald", r: "Parried", t: 15 }], "missed interrupts for the addon");
+        const kicks = new LogReader(2026), foe = 'Creature-0-1-2-3-4-5F,"Boss",0x10a48,0x0', me = 'Player-1-0A,"Anna-US",0x511,0x0';
+        const use = (second, spell, more = "") => `4/9 20:00:${second}.000  SPELL_CAST_SUCCESS,${me},${foe},1,"${spell}",0x1${more}`;
+        for (const line of ['4/9 20:00:10.000  ENCOUNTER_START,1,"First",1,5,289', hit(11, 5),
+            use(12, "Earth Shock"), use(13, "Kick"), // nothing was being cast
+            `4/9 20:00:20.000  SPELL_CAST_START,${foe},0000000000000000,nil,0x0,0x0,9,"Heal",0x2`, use(21, "Silence"),
+            `4/9 20:00:21.000  SPELL_INTERRUPT,${me},${foe},2,"Interrupted",0x20,9,"Heal",2`,
+            `4/9 20:00:30.000  SPELL_CAST_START,${foe},0000000000000000,nil,0x0,0x0,9,"Heal",0x2`, use(31, "Earth Shock"),
+            `4/9 20:00:31.000  SPELL_MISSED,${me},${foe},1,"Earth Shock",0x1,RESIST,nil,ST`,
+            '4/9 20:00:40.000  ENCOUNTER_END,1,"First",1,5,1,30000']) kicks.add(line);
+        equal(LogReader.missedInterrupts(kicks, kicks.fights[0], true).map((row) => [row.second, row.spell, row.reason]),
+            [[3, "Kick", "Stopped nothing"], [21, "Earth Shock", "Resisted"]], "which interrupts count as missed");
+        // Adds that outlive the boss
+        const late = new LogReader(2026);
+        const onto = (second, unit, amount) => hit(second, amount).replace('5F,"Boss"', unit);
+        for (const line of ['4/9 20:00:10.000  ENCOUNTER_START,1,"First",1,5,289', hit(12, 100), onto(13, '60,"Guard"', 10), onto(14, '61,"Ghost"', 1),
+            '4/9 20:00:15.000  UNIT_DIED,0000000000000000,nil,0x0,0x0,Creature-0-1-2-3-4-5F,"Boss",0x10a48,0x0,0',
+            '4/9 20:00:15.000  ENCOUNTER_END,1,"First",1,5,1,5000', onto(19, '60,"Guard"', 20), onto(23, '60,"Guard"', 30),
+            '4/9 20:00:24.000  UNIT_DIED,0000000000000000,nil,0x0,0x0,Creature-0-1-2-3-4-60,"Guard",0x10a48,0x0,0',
+            onto(26, '62,"Rat"', 500)]) late.add(line);
+        equal(late.fights.map((fight) => [fight.name, LogReader.seconds(fight), LogReader.table(late, fight, "damage", true)[0].amount]),
+            [["First", 14, 161], ["Outside boss fights", 0, 500]], "adds that outlive the boss");
+        equal(exportFight(late, late.fights[0]).at, late.fights[0].start / 1000 + 5, "the addon knows when the boss died");
         // Pieces that split lines and letters
         const text = SAMPLE.replaceAll("Anna-Stone", "Ännä-Störm").repeat(9000);
         const big = await readLog(new Blob([text]), new LogReader(2026), () => {});

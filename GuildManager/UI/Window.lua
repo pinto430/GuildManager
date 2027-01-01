@@ -183,7 +183,7 @@ function ns.OpenListing(id)
     OpenTab(MARKET, function(pane) pane:Select(id) end)
 end
 
--- Opens the Logging tab. filter: "all", "raid" or "dungeon". run: one to select, or nil.
+-- Opens the Logging tab. filter: "all" or the kind of a run. run: one to select, or nil.
 function ns.OpenLogging(filter, run)
     OpenTab(LOGGING, function(pane) pane:Open(filter, run) end)
 end

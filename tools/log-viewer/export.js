@@ -6,12 +6,13 @@
 //     p: players [{ n: name, h: health, w: mana, rage or energy, k: which of those, m: lowest health in %,
 //        x: [seconds of deaths] }], lowest health first,
 //     a: enemy abilities [{ n: enemy, s: spell, t: [seconds] }],
+//     m: missed interrupts [{ n: player, s: ability, e: enemy, r: what came of it, t: seconds }],
 //     u: buffs and debuffs [{ n: whose, b: 1 for an enemy, r: [{ s: spell, f: from, d: 1 for a debuff,
 //        p: uptime in %, c: times gained, w: [from, to, from, to, ... in seconds] }] }] }
 // h and w of a player have a letter per column, from A for 0% in steps of 2% to y for 100%, or - if unknown.
 "use strict";
 
-const EXPORT_COLUMNS = 100, EXPORT_FIGHTS = 40, EXPORT_ABILITIES = 15, EXPORT_ENEMIES = 4, EXPORT_PARTS = 40;
+const EXPORT_COLUMNS = 100, EXPORT_FIGHTS = 40, EXPORT_ABILITIES = 15, EXPORT_ENEMIES = 4, EXPORT_PARTS = 40, EXPORT_MISSED = 80;
 const LEVELS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxy";
 
 function exportFight(reader, fight) {
@@ -26,7 +27,7 @@ function exportFight(reader, fight) {
     const targets = LogReader.targets(reader, fight, false);
     const wanted = [...targets.filter((target) => target.isEnemy).slice(0, EXPORT_ENEMIES), ...targets.filter((target) => !target.isEnemy)];
     return {
-        e: fight.encounter, n: fight.name, at: Math.round(fight.end / 1000), l: line.seconds, s: line.step,
+        e: fight.encounter, n: fight.name, at: Math.round(fight.endedAt / 1000), l: line.seconds, s: line.step,
         d: whole(line.damage), t: whole(line.taken), h: whole(line.healing),
         p: line.players.map((player) => ({
             n: player.name, h: letters(player.health), w: letters(player.power), k: player.powerName,
@@ -34,6 +35,9 @@ function exportFight(reader, fight) {
         })),
         a: line.abilities.slice(0, EXPORT_ABILITIES).map((ability) => ({
             n: ability.enemy, s: ability.spell, t: ability.times.slice(0, EXPORT_COLUMNS).map(tenth),
+        })),
+        m: LogReader.missedInterrupts(reader, fight, false).slice(0, EXPORT_MISSED).map((entry) => ({
+            n: entry.name, s: entry.spell, e: entry.enemy, r: entry.reason, t: tenth(entry.second),
         })),
         u: wanted.map((target) => ({
             n: target.name, b: target.isEnemy ? 1 : undefined,

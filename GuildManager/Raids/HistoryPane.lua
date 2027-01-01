@@ -131,7 +131,7 @@ local function CreateDetail(parent, pane)
     end)
     detail.export:SetPoint("TOPRIGHT", -8, -34)
     -- Our own stats of the same raid, if we kept any.
-    detail.stats = UI.Button(detail, "Stats", 70, function() ns.OpenLogging("raid", detail.run) end)
+    detail.stats = UI.Button(detail, "Stats", 70, function() ns.OpenLogging(detail.run.kind, detail.run) end)
     detail.stats:SetPoint("RIGHT", detail.export, "LEFT", -4, 0)
     detail.addLink = UI.Button(detail, "", 116, function() AskForLink(pane.record) end)
     detail.addLink:SetPoint("TOPRIGHT", -8, -74)
