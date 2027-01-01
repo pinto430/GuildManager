@@ -28,7 +28,7 @@ read_globals = {
     "CALENDAR_FIRST_WEEKDAY", "ATTACHMENTS_MAX_SEND",
     -- Functions
     "ButtonFrameTemplate_HidePortrait", "ClearCursor", "CreateDataProvider", "CreateFrame",
-    "CreateScrollBoxListLinearView", "GameTooltip_Hide", "GetCursorInfo", "GetCursorPosition",
+    "CreateScrollBoxListLinearView", "IsShiftKeyDown", "ProfessionsFrame", "QuestMapLogTitleButton_CreateContextMenu", "QuestObjectiveTracker", "GameTooltip_Hide", "GetCursorInfo", "GetCursorPosition",
     "GetAverageItemLevel", "GetGuildInfo", "GetGuildRosterInfo", "GetInstanceInfo", "GetNumGuildMembers", "GuildControlGetNumRanks",
     "GuildControlGetRankName", "GetNormalizedRealmName", "GetNumGroupMembers", "GetNumSavedInstances", "GetSavedInstanceInfo", "RequestRaidInfo", "GetNumSpecGroups", "GetProfessionInfo", "GetProfessions", "GetRealmName",
     "GetSendMailItem", "GetServerTime", "GetTime", "InCombatLockdown", "LoggingCombat", "IsInGroup", "IsInGuild", "IsInRaid",

@@ -2739,6 +2739,122 @@ Test("quest items can be requested", function()
     assert(Shows(a, "None of your quests need items"), "empty")
 end)
 
+-- The icon that a right-click on a quest or material shows, or nil.
+local function RequestIcon(client)
+    for _, frame in ipairs(client.frames) do
+        if frame.opened and frame.onClick and frame:IsVisible() then return frame end
+    end
+end
+
+Test("items can be requested from a quest's right-click", function()
+    local world = wow.NewWorld()
+    local a, c = world.Join("Anna Stone"), world.Join("Cora Lake", { guild = false })
+    world.Run(20)
+    local function Item(text, needed)
+        return { text = text, type = "item", numFulfilled = 0, numRequired = needed, finished = false }
+    end
+    for _, client in ipairs({ a, c }) do
+        client.quests = {
+            { title = "Strange Request", objectives = { Item("0/3 Dark Iron Bar", 3), Item("0/2 Mooncloth", 2) } },
+            { title = "Other Request", objectives = { Item("0/5 Linen Cloth", 5) } },
+            { title = "Kill things", objectives = {
+                { text = "0/10 Ghoul slain", type = "monster", numFulfilled = 0, numRequired = 10, finished = false },
+            } },
+        }
+    end
+    c.hooks.QuestMapLogTitleButton_CreateContextMenu({ questID = 1 })
+    assert(not RequestIcon(c), "no guild")
+    a.hooks.QuestMapLogTitleButton_CreateContextMenu({ questID = 3 })
+    a.hooks.QuestMapLogTitleButton_CreateContextMenu({})
+    a.hooks.OnBlockHeaderClick(nil, { id = 1 }, "LeftButton")
+    assert(not RequestIcon(a), "only for quests that need items")
+    a.hooks.OnBlockHeaderClick(nil, { id = 1 }, "RightButton")
+    assert(RequestIcon(a), "from the tracker")
+    a.Fire("GLOBAL_MOUSE_DOWN", "LeftButton")
+    assert(not RequestIcon(a), "a click elsewhere")
+    a.hooks.QuestMapLogTitleButton_CreateContextMenu({ questID = 2 })
+    world.Run(5)
+    a.hooks.QuestMapLogTitleButton_CreateContextMenu({ questID = 1 })
+    world.Run(5)
+    assert(RequestIcon(a), "the earlier one's time doesn't count")
+    world.Run(5)
+    assert(not RequestIcon(a), "goes away by itself")
+    a.hooks.QuestMapLogTitleButton_CreateContextMenu({ questID = 1 })
+    local button = RequestIcon(a)
+    button._scripts.OnEnter(button)
+    button._scripts.OnClick(button)
+    world.Run(1)
+    assert(not RequestIcon(a) and Shows(a, "Items for a quest"), "the list")
+    assert(Shows(a, "Dark Iron Bar") and Shows(a, "Mooncloth") and not Shows(a, "Linen Cloth"), "only that quest")
+    Click(a, "Request")
+    Click(a, "Post")
+    world.Run(1)
+    assert(Shows(a, "Items for a quest") and Shows(a, "Requested 3"), "back in the list")
+    Equal(a.ns.Store.List("L")[1].d.u, "quest", "purpose")
+end)
+
+Test("materials can be requested from the profession window", function()
+    local world = wow.NewWorld()
+    local a = world.Join("Anna Stone")
+    world.Run(20)
+    local names = { [14048] = "Bolt of Runecloth", [14341] = "Rune Thread", [7078] = "Essence of Fire" }
+    a.env.C_Item.GetItemNameByID = function(id) return names[id] end
+    a.env.C_TradeSkillUI.GetRecipeSchematic = function()
+        local slots = {}
+        for _, reagent in ipairs({ { 14048, 5 }, { 14341, 1 }, { 7078, 2 } }) do
+            table.insert(slots, { required = true, quantityRequired = reagent[2], reagents = { { itemID = reagent[1] } } })
+        end
+        return { icon = 1, outputItemID = 9, reagentSlotSchematics = slots }
+    end
+    a.itemCounts[14048], a.itemCounts[14341], a.binds[7078] = 2, 8, 1
+    local form, slots = a.env.ProfessionsFrame.CraftingPage.SchematicForm, {}
+    for index, id in ipairs({ 14048, 14341, 7078 }) do
+        slots[index] = { Button = a.NewFrame("Button", form), GetReagentSlotSchematic = function()
+            return { reagents = { { itemID = id } } }
+        end }
+    end
+    form.recipeSchematic, form.reagentSlots = { recipeID = 18407, name = "Runecloth Gloves" }, { [1] = slots }
+    a.hooks.Init(form)
+    local function Press(index, mouseButton)
+        slots[index].Button._mouseOver = true
+        slots[index].Button._scripts.OnEnter(slots[index].Button)
+        a.Fire("GLOBAL_MOUSE_DOWN", mouseButton or "RightButton")
+        slots[index].Button._mouseOver = false
+        local icon = RequestIcon(a)
+        if not icon then return false end
+        icon._scripts.OnEnter(icon)
+        icon._scripts.OnClick(icon)
+        assert(not RequestIcon(a), "gone after a click")
+        world.Run(1)
+        return true
+    end
+    assert(not Press(1, "LeftButton"), "only the right button")
+    a.Fire("GLOBAL_MOUSE_DOWN", "RightButton")
+    assert(not RequestIcon(a), "only on a material")
+    slots[1].Button._mouseOver = true
+    a.Fire("GLOBAL_MOUSE_DOWN", "RightButton")
+    slots[1].Button._mouseOver = false
+    assert(RequestIcon(a) and not Shows(a, "New request"), "the icon first")
+    a.Fire("GLOBAL_MOUSE_DOWN", "LeftButton")
+    assert(not RequestIcon(a), "a click elsewhere")
+    Press(1)
+    assert(Shows(a, "New request") and Shows(a, "Crafting"), "form")
+    Equal(Box(a, "Optional"):GetText(), "To make Runecloth Gloves", "note")
+    Click(a, "Post")
+    world.Run(1)
+    local listing = a.ns.Store.List("L")[1]
+    Equal(listing.d.it.n .. listing.d.it.q .. listing.d.u, "Bolt of Runecloth3craft", "what is missing")
+    Press(1)
+    assert(not Shows(a, "New request") and Shows(a, "Close listing"), "already requested")
+    assert(not Press(3), "binds when picked up")
+    Press(2)
+    Click(a, "Post")
+    Equal(#a.ns.Store.List("L"), 2, "one we have enough of")
+    a.shift = true
+    Press(1)
+    assert(Shows(a, "Ingredients for a recipe") and Shows(a, "Runecloth Gloves"), "all materials")
+end)
+
 Test("the ingredients of a recipe can be requested", function()
     local world = wow.NewWorld()
     local a, b = world.Join("Anna Stone"), world.Join("Bert Hill")

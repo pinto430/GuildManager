@@ -118,6 +118,7 @@ local function CreateWindow()
         if IsInGuild() then C_GuildInfo.GuildRoster() end -- notices promotions
         Refresh()
     end)
+    frame:HookScript("OnHide", function() frame:SetFrameStrata("MEDIUM") end)
     return frame
 end
 
@@ -152,10 +153,11 @@ end
 
 local function OpenTab(tab, prepare)
     local frame = GetWindow()
-    setupOpen = false
+    frame:Show()
+    frame:Raise()
+    setupOpen = false -- after showing it, which opens an unfinished setup
     PanelTemplates_SetTab(frame, tab)
     prepare(frame.panes[tab])
-    frame:Show()
     Refresh()
 end
 
@@ -167,6 +169,18 @@ end
 -- Opens the Market tab with the ingredients of a recipe { id, name }.
 function ns.OpenIngredients(recipe)
     OpenTab(MARKET, function(pane) pane:OpenItems(recipe) end)
+end
+
+-- Opens the Market tab with what one quest still needs.
+function ns.OpenQuestItems(questID)
+    OpenTab(MARKET, function(pane) pane:OpenItems(nil, questID) end)
+    window:SetFrameStrata("HIGH") -- until it closes, or the world map could cover it
+    window:Raise()
+end
+
+-- Opens the Market tab with a listing selected.
+function ns.OpenListing(id)
+    OpenTab(MARKET, function(pane) pane:Select(id) end)
 end
 
 -- Opens the Logging tab. filter: "all", "raid" or "dungeon". run: one to select, or nil.

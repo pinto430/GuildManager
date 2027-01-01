@@ -12,6 +12,9 @@ with `## Version` in [GuildManager.toc](GuildManager/GuildManager.toc).
   something, with your own professions first. Herbalism, Mining and Skinning are one group, Gathering.
 - Claimed items show as in the mail once they are mailed, and whoever they are for gets a chat message. This needs the
   addon on the sender's side, the character that claimed or listed them, and the recipient's full name.
+- Right-click a quest in the quest log or the tracker, or a material in the profession window: if others can give you
+  what you need, the addon's icon appears. Click it to request the items from the guild. For a material, shift-click it
+  to see everything that recipe needs.
 
 ## 0.6.1
 

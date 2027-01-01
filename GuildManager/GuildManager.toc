@@ -48,5 +48,6 @@ Members\MemberPane.lua
 UI\SetupPane.lua
 UI\InfoPane.lua
 UI\Window.lua
+UI\Shortcuts.lua
 UI\MinimapButton.lua
 UI\Settings.lua

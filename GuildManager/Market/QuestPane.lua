@@ -98,26 +98,32 @@ function ns.CreateQuestView(parent, onRequest, onBack)
     local timesLabel = UI.Label(view.times, "Times to craft")
     timesLabel:SetPoint("RIGHT", view.times, "LEFT", -10, 0)
 
-    -- recipe is { id, name }, or nil for the items of our quests.
-    function view:Open(recipe)
-        self.recipe = recipe
+    -- recipe is { id, name }, or nil for the items of our quests. questID limits those to one quest.
+    function view:Open(recipe, questID)
+        self.recipe, self.questID = recipe, questID
         self.times:SetText("1")
         self.times:SetShown(recipe ~= nil)
-        heading:SetText(recipe and "Ingredients for a recipe" or "Items for your quests")
-        info:SetText((recipe and "What you still need to make this." or "What quests in your log still need.")
-            .. " Request opens the form so you can add a price.")
+        local title, text = "Items for your quests", "What quests in your log still need."
+        if recipe then
+            title, text = "Ingredients for a recipe", "What you still need to make this."
+        elseif questID then
+            title, text = "Items for a quest", "What you still need for this quest."
+        end
+        heading:SetText(title)
+        info:SetText(text .. " Request opens the form so you can add a price.")
         self:Show()
     end
 
     function view:Refresh()
         local rows = {}
         local projects = self.recipe and { Quests.ForRecipe(self.recipe, math.max(1, self.times:GetNumber())) }
-            or Quests.List()
+            or self.questID and { Quests.ForQuest(self.questID) } or Quests.List()
         for _, project in ipairs(projects) do
             table.insert(rows, { project = project })
             for _, item in ipairs(project.items) do table.insert(rows, { project = project, item = item }) end
         end
-        self.list:SetItems(rows, "None of your quests need items right now.")
+        self.list:SetItems(rows, self.questID and "This quest needs no more items."
+            or "None of your quests need items right now.")
     end
     -- Quest texts can arrive late, and counts change as items are found.
     view:RegisterEvent("QUEST_LOG_UPDATE")

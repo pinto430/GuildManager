@@ -135,6 +135,7 @@ function METHOD.GetNumber(o) return tonumber(o._text) or 0 end
 function METHOD.SetChecked(o, checked) o._checked = checked end
 function METHOD.GetChecked(o) return o._checked end
 function METHOD.SetEnabled(o, enabled) o._disabled = not enabled end
+function METHOD.IsMouseMotionFocus(o) return o._mouseOver == true end
 function METHOD.IsMouseOver(o) return o._mouseOver == true end
 function METHOD.SetParent(o, parent) o._parent = parent end
 function METHOD.GetWidth() return 100 end
@@ -258,7 +259,13 @@ function wow.NewWorld()
                 if item then return item[1], item[2], 1, item[3], 1 end
             end,
             ATTACHMENTS_MAX_SEND = 12,
-            hooksecurefunc = function(target, fn) client.hooks = client.hooks or {} client.hooks[target] = fn end,
+            hooksecurefunc = function(target, name, fn)
+                client.hooks = client.hooks or {}
+                client.hooks[fn and name or target] = fn or name
+            end,
+            QuestMapLogTitleButton_CreateContextMenu = function() end, QuestObjectiveTracker = {},
+            ProfessionsFrame = { CraftingPage = { SchematicForm = client.NewFrame("Frame") } },
+            IsShiftKeyDown = function() return client.shift == true end,
             -- client.raid = { map, name, leader, members = { { name, class, isGuest } } } while in a raid,
             -- or with kind = "party" in a dungeon, where the first member is the player.
             UnitName = function(unit)
@@ -367,6 +374,7 @@ function wow.NewWorld()
                     local quest = client.quests[index]
                     return { questID = index, title = quest.title, isHeader = quest.objectives == nil }
                 end,
+                GetTitleForQuestID = function(id) return client.quests[id] and client.quests[id].title end,
                 GetQuestObjectives = function(id) return client.quests[id].objectives end,
             },
             C_SpellBook = { IsSpellKnown = function(id) return client.knownSpells[id] == true end },
@@ -414,7 +422,7 @@ function wow.NewWorld()
             C_GuildInfo = { GuildRoster = function() end,
                 IsGuildOfficer = function() return RankOf(name) <= 2 end },
             C_PartyInfo = { InviteUnit = function(who) table.insert(client.invited, who) end },
-            C_AddOns = { GetAddOnMetadata = function(_, field) return field == "Version" and (options.version or "1.2.3") or nil end },
+            C_AddOns = { IsAddOnLoaded = function() return true end, GetAddOnMetadata = function(_, field) return field == "Version" and (options.version or "1.2.3") or nil end },
             C_Timer = {
                 After = function(delay, fn) Timer(delay, fn) end,
                 NewTicker = function(period, fn) return Timer(period, fn, period) end,
@@ -430,7 +438,7 @@ function wow.NewWorld()
                     return (text:gsub("%x%x", function(hex) return string.char(tonumber(hex, 16)) end))
                 end,
             },
-            Enum = { ItemClass = { Consumable = 0, Container = 1, Weapon = 2, Reagent = 5, Armor = 4, Projectile = 6,
+            Enum = { CraftingReagentType = { Modifying = 0, Basic = 1 }, ItemClass = { Consumable = 0, Container = 1, Weapon = 2, Reagent = 5, Armor = 4, Projectile = 6,
                     Tradegoods = 7, Recipe = 9, Quiver = 11, Questitem = 12 },
                 BagIndex = { Keyring = -1 }, CompressionMethod = { Deflate = 0, Zlib = 1, Gzip = 2 },
                 DamageMeterType = { DamageDone = 0, HealingDone = 2, Absorbs = 4, Interrupts = 5, Dispels = 6, DamageTaken = 7,

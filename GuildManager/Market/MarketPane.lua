@@ -476,10 +476,10 @@ function ns.CreateMarketPane(parent)
         self:ShowView(isGuild and "g" or listingType)
     end
 
-    -- Lists the items our quests need, or those for a recipe { id, name }.
-    function pane:OpenItems(recipe)
+    -- Lists the items our quests need, or only one quest, or those for a recipe { id, name }.
+    function pane:OpenItems(recipe, questID)
         self.form:Hide()
-        self.quests:Open(recipe)
+        self.quests:Open(recipe, questID)
         self:ShowView("w")
     end
 

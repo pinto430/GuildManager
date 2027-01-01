@@ -41,7 +41,8 @@ the game yet. See [First test in game](#first-test-in-game).
   first come first served. Claimed items show as in the mail when they are sent. The owner marks a claim as done, or
   releases it.
 - **Quest items:** From a quest, in the Requests tab, lists what the quests in your log still need, how
-  much you have, and who in the guild can make it. Request one item or all of a quest.
+  much you have, and who in the guild can make it. Request one item or all of a quest. Right-clicking a quest in the
+  game's quest log or tracker or a material in the profession window shows the addon's icon, which opens the request.
 - **Professions** (inside Members): every profession with its members below, and their specialization,
   such as Armorsmith or Goblin Engineer. The + next to a recipe starts a request for it.
   Items that bind when picked up show BoP instead. Mats lists the recipe's ingredients and how many you

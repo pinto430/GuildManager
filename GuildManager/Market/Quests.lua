@@ -26,32 +26,44 @@ local function MyRequest(itemID, name)
     end
 end
 
--- A project for each quest that still needs items, in the order of the quest log.
+-- What a quest in the log still needs.
 -- The game only gives the names of items, so the ID is missing if neither the guild's recipes
 -- nor ns.FindItem know the name.
+local function QuestProject(questID, title)
+    local quest = { id = questID, title = title, note = "For the quest " .. title, u = "quest", items = {} }
+    for _, objective in ipairs(C_QuestLog.GetQuestObjectives(questID) or {}) do
+        local name = objective.type == "item" and not objective.finished
+            and not issecretvalue(objective.text) and ItemName(objective.text) or ""
+        if name ~= "" then -- it's empty until the game has loaded the item
+            local crafters, made = Professions.Crafters(name)
+            local itemID = made or ns.FindItem(name)
+            -- The quest only counts bags; the bank counts for us too.
+            local have = math.max(objective.numFulfilled, itemID and C_Item.GetItemCount(itemID, true) or 0)
+            if have < objective.numRequired then
+                table.insert(quest.items, {
+                    i = itemID, n = name, q = objective.numRequired - have, have = have,
+                    needed = objective.numRequired, crafters = crafters, request = MyRequest(itemID, name),
+                })
+            end
+        end
+    end
+    return quest.items[1] and quest or nil
+end
+
+-- A project for one quest, or nil if it needs no items.
+function Quests.ForQuest(questID)
+    local title = C_QuestLog.GetTitleForQuestID(questID)
+    if not title or issecretvalue(title) then return nil end
+    return QuestProject(questID, title)
+end
+
+-- A project for each quest that still needs items, in the order of the quest log.
 function Quests.List()
     local list = {}
     for index = 1, (C_QuestLog.GetNumQuestLogEntries()) do
         local info = C_QuestLog.GetInfo(index)
         if info and not info.isHeader and not info.isHidden and not issecretvalue(info.title) then
-            local quest = { title = info.title, note = "For the quest " .. info.title, u = "quest", items = {} }
-            for _, objective in ipairs(C_QuestLog.GetQuestObjectives(info.questID) or {}) do
-                local name = objective.type == "item" and not objective.finished
-                    and not issecretvalue(objective.text) and ItemName(objective.text) or ""
-                if name ~= "" then -- it's empty until the game has loaded the item
-                    local crafters, made = Professions.Crafters(name)
-                    local itemID = made or ns.FindItem(name)
-                    -- The quest only counts bags; the bank counts for us too.
-                    local have = math.max(objective.numFulfilled, itemID and C_Item.GetItemCount(itemID, true) or 0)
-                    if have < objective.numRequired then
-                        table.insert(quest.items, {
-                            i = itemID, n = name, q = objective.numRequired - have, have = have,
-                            needed = objective.numRequired, crafters = crafters, request = MyRequest(itemID, name),
-                        })
-                    end
-                end
-            end
-            if quest.items[1] then table.insert(list, quest) end
+            table.insert(list, QuestProject(info.questID, info.title))
         end
     end
     return list

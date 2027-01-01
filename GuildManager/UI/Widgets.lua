@@ -14,6 +14,31 @@ function UI.Button(parent, text, width, onClick)
     return button
 end
 
+-- The addon's round button, as on the minimap. name is the frame's global name, or nil.
+function UI.RoundButton(parent, name)
+    local button = CreateFrame("Button", name, parent)
+    button:SetSize(31, 31)
+    button:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight", "ADD")
+
+    local background = button:CreateTexture(nil, "BACKGROUND")
+    background:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+    background:SetSize(20, 20)
+    background:SetPoint("TOPLEFT", 7, -5)
+
+    local icon = button:CreateTexture(nil, "ARTWORK")
+    icon:SetTexture("Interface\\Icons\\INV_Misc_GroupNeedMore")
+    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    icon:SetSize(17, 17)
+    icon:SetPoint("TOPLEFT", 7, -6)
+
+    -- The ring image has empty space around it, so it is larger than the button.
+    local border = button:CreateTexture(nil, "OVERLAY")
+    border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+    border:SetSize(53, 53)
+    border:SetPoint("TOPLEFT")
+    return button
+end
+
 function UI.Label(parent, text, font)
     local label = parent:CreateFontString(nil, "ARTWORK", font or "GameFontNormalSmall")
     label:SetJustifyH("LEFT")
