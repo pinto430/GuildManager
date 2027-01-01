@@ -120,8 +120,13 @@ the game yet. See [First test in game](#first-test-in-game).
 
 ## Install
 
-Copy the inner `GuildManager` folder into `World of Warcraft\_forever_\Interface\AddOns`,
-then restart the game.
+Download the zip from the [latest release](https://github.com/pinto430/GuildManager/releases/latest) and extract its
+`GuildManager` folder into `World of Warcraft\_forever_\Interface\AddOns`, then restart the game.
+
+**To update,** do the same again, replacing the old folder. Your saved data stays. From 0.6.1 on, a chat line tells
+you when a guild member has a newer version.
+
+**With WowUp** (optional): install from a URL, and paste `https://github.com/pinto430/GuildManager`.
 
 ## Development
 
@@ -159,6 +164,8 @@ abilities), or by how long buffs and debuffs were up. It was checked against a l
 
 **To release:** update the version in the `.toc` and [CHANGELOG.md](CHANGELOG.md), commit,
 then push a matching tag such as `v0.1.0`. GitHub builds the zip and creates the release.
+Members hear of the new version from whoever installs it first. To try a copy among others before its release, end its
+version in `-dev`, such as `0.7.0-dev`: it then tells nobody.
 
 ### First test in game
 

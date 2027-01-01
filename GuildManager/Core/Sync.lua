@@ -8,12 +8,14 @@
 -- Everything goes to the whole guild, so one answer updates everybody. Replies wait a
 -- random moment, and are dropped if someone else answers first. That keeps traffic low
 -- even with many members online.
+--
+-- H and I also carry the sender's addon version as v. Someone with a newer one answers an old copy's login.
 local _, ns = ...
 
 local Sync = {}
 ns.Sync = Sync
 
-local Store, Comm = ns.Store, ns.Comm
+local Store, Comm, Version = ns.Store, ns.Comm, ns.Version
 
 local DATA_BYTES = 3000 -- rough size of one data message before compression
 local MANUAL_COOLDOWN = 10
@@ -27,6 +29,7 @@ local nextHello, lastHello
 local lastData = 0 -- when we last received records
 local lastMatch -- when we last heard from someone with exactly the same records
 local answerPending = false -- true if someone wants to hear from anyone with the same records
+local versionPending = false -- true if someone with an older version should hear ours
 local pendingBuckets = {} -- buckets we intend to answer with an index
 local wants = {} -- [id] = revision to ask for
 local offers = {} -- [id] = true, records to send
@@ -59,7 +62,8 @@ local function SendHello(shouldAsk)
     lastHello = GetTime()
     nextHello = lastHello + SyncInterval()
     Comm.Send("H", function()
-        return { b = Store.Digest(), q = shouldAsk or nil }
+        versionPending = false
+        return { b = Store.Digest(), q = shouldAsk or nil, v = Version.Shared() }
     end)
 end
 
@@ -130,17 +134,28 @@ local function SendIndex()
         local buckets, list = pendingBuckets, {}
         pendingBuckets = {}
         for bucket in pairs(buckets) do table.insert(list, bucket) end
-        return list[1] and { b = list, i = Store.Index(buckets) }
+        if not list[1] then return nil end
+        versionPending = false
+        return { b = list, i = Store.Index(buckets), v = Version.Shared() }
     end)
 end
 
-local function Heard(sender)
+local function Heard(sender, version)
     peers[sender] = GetTime()
+    if version == nil then return end
+    Version.Heard(version)
+    if Version.IsCurrent(version) then versionPending = false end -- they just told everybody
 end
 
 Comm.Handle("H", function(sender, message)
     if not running or type(message.b) ~= "table" then return end
-    Heard(sender)
+    Heard(sender, message.v)
+    if message.q == true and Version.IsOlder(message.v) then
+        versionPending = true
+        Later("version", 7, 12, function() -- after the other answers, which may do
+            if versionPending then SendHello() end
+        end)
+    end
     local mine, differs = Store.Digest(), false
     for bucket = 1, Store.BUCKETS do
         if message.b[bucket] ~= mine[bucket] then
@@ -168,7 +183,7 @@ end)
 
 Comm.Handle("I", function(sender, message)
     if not running or type(message.b) ~= "table" or type(message.i) ~= "table" then return end
-    Heard(sender)
+    Heard(sender, message.v)
     local buckets = {}
     for _, bucket in pairs(message.b) do
         buckets[bucket] = true
@@ -268,7 +283,7 @@ function Sync.Stop()
     running = false
     generation = generation + 1
     timers, peers, pendingBuckets, wants, offers, live = {}, {}, {}, {}, {}, {}
-    lastMatch, answerPending = nil, false
+    lastMatch, answerPending, versionPending = nil, false, false
 end
 
 -- Compares with the guild now. Returns false if that isn't possible at the moment.

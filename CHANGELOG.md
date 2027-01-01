@@ -3,6 +3,12 @@
 Versions follow [Semantic Versioning](https://semver.org/). Keep the top entry in step
 with `## Version` in [GuildManager.toc](GuildManager/GuildManager.toc).
 
+## 0.6.1
+
+- When a guild member has a newer version, one chat line tells you, and the Info tab shows it. A button there gives
+  the download link to copy. This works from 0.6.1 on: older versions don't tell.
+- The zip's name now ends in -forever, so the addon manager WowUp can recognise it.
+
 ## 0.6.0
 
 - Updating from an older version: delete the old GuildManager folder in AddOns first, then restart the game, as

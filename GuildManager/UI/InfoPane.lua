@@ -1,5 +1,5 @@
 -- Info tab: the version, how things stand, the settings people change most, and the chat commands.
-local addonName, ns = ...
+local _, ns = ...
 
 local UI = ns.UI
 
@@ -85,6 +85,10 @@ function ns.CreateInfoPane(parent)
     title:SetPoint("TOPLEFT", 14, -14)
     pane.version = UI.Label(pane, "", "GameFontHighlight")
     pane.version:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
+    local link = UI.Button(pane, "Download link", 110, function()
+        UI.ShowCopy("Download link", ns.Version.LINK)
+    end)
+    link:SetPoint("LEFT", title, "RIGHT", 14, 0)
     local about = UI.Label(pane, "Raid sign-ups, a guild market, professions and combat stats.", "GameFontDisableSmall")
     about:SetPoint("TOPLEFT", pane.version, "BOTTOMLEFT", 0, -4)
 
@@ -119,8 +123,9 @@ function ns.CreateInfoPane(parent)
     end
 
     function pane:Refresh()
-        local version = C_AddOns.GetAddOnMetadata(addonName, "Version") or "?"
-        self.version:SetText(("Version %s for WoW: Forever"):format(version))
+        local newest = ns.Version.Newest()
+        self.version:SetText(("Version %s for WoW: Forever"):format(ns.Version.Own())
+            .. (newest and ns.Yellow((". Version %s is out."):format(newest)) or ""))
         local y = -84
         for index, line in ipairs(LINES) do
             local shown = self.lines[index]

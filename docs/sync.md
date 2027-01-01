@@ -48,6 +48,9 @@ Replies wait a random moment and are dropped if someone else answers first. The 
 hello is also postponed when someone else sent an identical one. In the simulation, 25
 members in sync send at most 40 messages in 30 minutes in total.
 
+Hellos and indexes also carry the sender's addon version, so members learn of a newer one. If an old copy logs in
+and nobody with a newer one has spoken after 7 to 12 seconds, one of them sends a hello.
+
 If a message is lost, the summaries still differ, so the next hello repairs it.
 
 ## Names

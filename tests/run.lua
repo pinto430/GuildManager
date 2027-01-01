@@ -2731,6 +2731,66 @@ Test("the Info tab shows how things stand", function()
     assert(Shows(lone, "Version 1.2.3") and Shows(lone, "Only the Logging tab works") and not Shows(lone, "You may"), "no guild")
 end)
 
+local function Notices(client)
+    local count = 0
+    for _, text in ipairs(client.prints) do
+        if text:find("is out, and you have", 1, true) then count = count + 1 end
+    end
+    return count
+end
+
+Test("an old version hears of a newer one, once", function()
+    local world = wow.NewWorld()
+    -- Most are old, so the one who happens to answer a login may be too.
+    for index = 1, 8 do world.Join("Old Number" .. index, { version = "0.9.0" }) end
+    local new = world.Join("Anna Stone", { version = "0.10.0" })
+    world.Run(60)
+    for index = 1, 8 do Equal(Notices(world.clients[index]), 1, "notice " .. index) end
+    Equal(Notices(new), 0, "the newest one")
+    for index = 1, 5 do
+        local late = world.Join("Late Number" .. index, { version = "0.9.0" })
+        world.Run(40)
+        Equal(Notices(late), 1, "someone who logs in later")
+    end
+    local late = world.Join("Bert Hill", { version = "0.9.0" })
+    world.Run(40)
+    late.env.SlashCmdList.GUILDMANAGER("")
+    Click(late, "Info")
+    world.Run(1)
+    assert(Shows(late, "Version 0.9.0") and Shows(late, "Version 0.10.0 is out"), "on the Info tab")
+    Click(late, "Download link")
+    local isOffered = false
+    for _, frame in ipairs(late.frames) do
+        if frame._kind == "EditBox" and frame:GetText() == late.ns.Version.LINK then isOffered = true end
+    end
+    assert(isOffered, "link to copy")
+    local saved = world.Logout(late)
+    local again = world.Join("Bert Hill", { version = "0.9.0", db = saved })
+    world.Run(40)
+    Equal(Notices(again), 0, "not told again")
+    Equal(again.ns.Version.Newest(), "0.10.0", "still known")
+    world.Logout(again)
+    world.Join("Cora Lake", { version = "0.11.0" })
+    again = world.Join("Bert Hill", { version = "0.9.0", db = saved })
+    world.Run(40)
+    Equal(Notices(again), 1, "told of the next one")
+end)
+
+Test("a test copy or a nonsense version tells nobody", function()
+    local world = wow.NewWorld()
+    local a = world.Join("Anna Stone", { version = "1.0.0" })
+    local dev = world.Join("Bert Hill", { version = "1.1.0-dev" })
+    world.Join("Cora Lake", { version = "newest" })
+    world.Run(60)
+    Equal(Notices(a), 0, "notices")
+    for _, version in ipairs({ 5, {}, "1", "9999.0.0", "2.0.0|cffff0000", "1.0.0", "0.9.9" }) do a.ns.Version.Heard(version) end
+    Equal(Notices(a), 0, "nonsense")
+    dev.ns.Version.Heard("1.1.0")
+    Equal(Notices(dev), 0, "the version being tested")
+    dev.ns.Version.Heard("1.1.1")
+    Equal(Notices(dev), 1, "a later one")
+end)
+
 Test("the log helper's data is read at login", function()
     local world = wow.NewWorld()
     local fight = { e = 21, n = "Boss", z = "Scholomance", at = world.now, l = 60, p = {}, d = true, run = 1 }

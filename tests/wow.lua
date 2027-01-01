@@ -408,7 +408,7 @@ function wow.NewWorld()
             C_GuildInfo = { GuildRoster = function() end,
                 IsGuildOfficer = function() return RankOf(name) <= 2 end },
             C_PartyInfo = { InviteUnit = function(who) table.insert(client.invited, who) end },
-            C_AddOns = { GetAddOnMetadata = function(_, field) return field == "Version" and "1.2.3" or nil end },
+            C_AddOns = { GetAddOnMetadata = function(_, field) return field == "Version" and (options.version or "1.2.3") or nil end },
             C_Timer = {
                 After = function(delay, fn) Timer(delay, fn) end,
                 NewTicker = function(period, fn) return Timer(period, fn, period) end,
