@@ -203,7 +203,7 @@ function wow.NewWorld()
         local client = {
             name = name, locked = options.locked or false, online = true, events = {}, timers = {},
             frames = {}, prints = {}, tokens = 10, throttled = 0, missingGlobals = {}, writes = {},
-            invited = {}, whispers = {}, itemCounts = {}, cvars = { damageMeterEnabled = "1" }, meter = {}, recaps = {},
+            invited = {}, whispers = {}, itemCounts = {}, itemClasses = { [13510] = 0 }, itemTypes = {}, cvars = { damageMeterEnabled = "1" }, meter = {}, recaps = {},
             level = 60, itemLevel = 55.7, keyring = {}, knownSpells = {}, binds = {}, quests = {}, saved = {},
             professions = {}, drops = {}, quality = {}, settings = {},
         }
@@ -252,6 +252,12 @@ function wow.NewWorld()
             issecretvalue = function(value)
                 return client.secret == true and type(value) == "number" and value >= 1000
             end,
+            -- client.mail = { { name, item ID, quantity } }, what is attached to the mail being written
+            GetSendMailItem = function(slot)
+                local item = client.mail and client.mail[slot]
+                if item then return item[1], item[2], 1, item[3], 1 end
+            end,
+            ATTACHMENTS_MAX_SEND = 12,
             hooksecurefunc = function(target, fn) client.hooks = client.hooks or {} client.hooks[target] = fn end,
             -- client.raid = { map, name, leader, members = { { name, class, isGuest } } } while in a raid,
             -- or with kind = "party" in a dungeon, where the first member is the player.
@@ -424,7 +430,9 @@ function wow.NewWorld()
                     return (text:gsub("%x%x", function(hex) return string.char(tonumber(hex, 16)) end))
                 end,
             },
-            Enum = { BagIndex = { Keyring = -1 }, CompressionMethod = { Deflate = 0, Zlib = 1, Gzip = 2 },
+            Enum = { ItemClass = { Consumable = 0, Container = 1, Weapon = 2, Reagent = 5, Armor = 4, Projectile = 6,
+                    Tradegoods = 7, Recipe = 9, Quiver = 11, Questitem = 12 },
+                BagIndex = { Keyring = -1 }, CompressionMethod = { Deflate = 0, Zlib = 1, Gzip = 2 },
                 DamageMeterType = { DamageDone = 0, HealingDone = 2, Absorbs = 4, Interrupts = 5, Dispels = 6, DamageTaken = 7,
                     AvoidableDamageTaken = 8, Deaths = 9, EnemyDamageTaken = 10 },
                 ItemBind = { OnAcquire = 1, OnEquip = 2, Quest = 4, ToWoWAccount = 7, ToBnetAccount = 8 }, SendAddonMessageResult = {
@@ -463,7 +471,8 @@ function wow.NewWorld()
                 return frame
             end,
             CreateScrollBoxListLinearView = function()
-                return { SetElementExtent = function() end, SetElementInitializer = function(view, _, init)
+                return { SetElementExtent = function() end,
+                    SetElementExtentCalculator = function(view, fn) view.extent = fn end, SetElementInitializer = function(view, _, init)
                     view.init = init
                 end }
             end,
@@ -482,7 +491,8 @@ function wow.NewWorld()
             ClearCursor = function() client.cursor = nil end, GetCursorPosition = function() return 5, 5 end,
             C_Item = {
                 GetItemInfoInstant = function(link)
-                    return tonumber(link:match("item:(%d+)")) or (link == "Flask of Titans" and 13510 or nil)
+                    local id = tonumber(link:match("item:(%d+)")) or (link == "Flask of Titans" and 13510 or nil)
+                    return id, nil, nil, nil, nil, id and client.itemClasses[id], id and client.itemTypes[id] or 0
                 end,
                 -- client.binds = { [item ID] = how it binds }. Items not listed aren't loaded yet.
                 GetItemInfo = function(id)

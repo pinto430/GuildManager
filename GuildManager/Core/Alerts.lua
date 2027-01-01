@@ -67,6 +67,12 @@ ns.On("changed", function() ns.Soon(PLACE_DELAY, CheckPlaces) end)
 -- isLive is true for changes made just now, false for ones we are catching up on.
 ns.On("received", function(record, old, isLive)
     if not ns.db.alerts or record.x or record.a == ns.me then return end
+    local listing, mailed = ns.Market.NewMail(record, old)
+    if listing then
+        ns.Print(("%s mailed you %s x%d%s"):format(record.a, listing.d.it.n, mailed, ns.Market.IsMine(listing)
+            and " for your request. Press Done in the Market tab once you have it." or "."))
+        return
+    end
     if old and not old.x then return end -- only new things, not edits
     if record.k == "R" and not ns.Permissions.Can(record.a, "raid") then return end
     if record.k == "L" and not ns.Market.IsAllowed(record) then return end

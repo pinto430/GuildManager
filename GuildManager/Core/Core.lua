@@ -14,6 +14,7 @@ local DEFAULTS = {
     recordFights = true,
     recordWorldFights = false,
     showLogControls = true,
+    marketGrouping = "purpose", -- a key of Market.GROUPINGS
 }
 
 -- Tiny event bus between the data layer and the UI.

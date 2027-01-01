@@ -16,6 +16,15 @@ function ns.FindItem(name)
     return last and tonumber(NAMES:match("^%d+", last + 1))
 end
 
+-- The ID of an item in a record. Those added by name only may lack it.
+local foundIDs = {}
+
+function ns.ItemID(item)
+    if item.i or not item.n then return item.i end
+    if foundIDs[item.n] == nil then foundIDs[item.n] = ns.FindItem(item.n) or false end
+    return foundIDs[item.n] or nil
+end
+
 -- One long text rather than a table: it takes far less memory, and lookups are rare.
 NAMES = [==[
 

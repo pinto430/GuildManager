@@ -130,7 +130,8 @@ function UI.MoneyBox(parent)
     return money
 end
 
--- A scrolling list. build(row) runs once per row frame, update(row, item) on each refresh.
+-- A scrolling list. rowHeight is a number, or a function(item) that returns one.
+-- build(row) runs once per row frame, update(row, item) on each refresh.
 function UI.List(parent, rowHeight, build, update)
     local list = CreateFrame("Frame", nil, parent)
     local box = CreateFrame("Frame", nil, list, "WowScrollBoxList")
@@ -142,7 +143,11 @@ function UI.List(parent, rowHeight, build, update)
     bar:SetHideIfUnscrollable(true)
 
     local view = CreateScrollBoxListLinearView(0, 0, 0, 0, 1)
-    view:SetElementExtent(rowHeight)
+    if type(rowHeight) == "function" then
+        view:SetElementExtentCalculator(function(_, item) return rowHeight(item) end)
+    else
+        view:SetElementExtent(rowHeight)
+    end
     view:SetElementInitializer("Button", function(row, item)
         if not row.isBuilt then
             row.isBuilt = true
@@ -304,23 +309,14 @@ function UI.IsBound(itemID)
     return bind == Bind.OnAcquire or bind == Bind.Quest or bind == Bind.ToWoWAccount or bind == Bind.ToBnetAccount
 end
 
--- The ID of an item in a record. Those added by name only may lack it.
-local foundIDs = {}
-
-function UI.ItemID(item)
-    if item.i or not item.n then return item.i end
-    if foundIDs[item.n] == nil then foundIDs[item.n] = ns.FindItem(item.n) or false end
-    return foundIDs[item.n] or nil
-end
-
 function UI.ItemIcon(item)
-    local itemID = UI.ItemID(item)
+    local itemID = ns.ItemID(item)
     return itemID and C_Item.GetItemIconByID(itemID) or UI.QUESTION_ICON
 end
 
 -- The name in the player's own language, colored by quality.
 function UI.ItemName(item)
-    local itemID = UI.ItemID(item)
+    local itemID = ns.ItemID(item)
     if not itemID then return item.n end
     RequestItem(itemID)
     local name = C_Item.GetItemNameByID(itemID) or item.n
@@ -330,7 +326,7 @@ function UI.ItemName(item)
 end
 
 function UI.ShowItemTooltip(owner, item)
-    local itemID = item and UI.ItemID(item)
+    local itemID = item and ns.ItemID(item)
     if not itemID then return end
     GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
     GameTooltip:SetHyperlink("item:" .. itemID)
@@ -359,14 +355,20 @@ end
 local itemBoxes = {}
 
 -- A box for choosing an item: shift-click one, drag one in, or type a name.
+-- box.onItemChanged() runs on each change.
 function UI.ItemBox(parent, width)
     local box = UI.EditBox(parent, width, "Shift-click, drag or type an item", 60)
+
+    local function Changed()
+        if box.slot then box.slot:Refresh() end
+        if box.onItemChanged then box.onItemChanged() end
+    end
 
     function box:SetItem(itemID, name)
         self:SetText(name or "")
         self.itemID = itemID -- after SetText, which clears it
         self.itemName = name
-        if self.slot then self.slot:Refresh() end
+        Changed()
     end
 
     function box:SetLink(link)
@@ -397,7 +399,7 @@ function UI.ItemBox(parent, width)
         if self.itemID and self:GetText() ~= self.itemName then
             self.itemID = nil
         end
-        if self.slot then self.slot:Refresh() end
+        Changed()
     end)
     box:SetScript("OnReceiveDrag", box.TakeFromCursor)
     box:HookScript("OnMouseDown", box.TakeFromCursor)

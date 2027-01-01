@@ -37,8 +37,9 @@ the game yet. See [First test in game](#first-test-in-game).
   profiles, record raids, post guild requests, post requests and sell items. Officers can look but
   not change it; others don't see the tab.
 - **Market:** guild requests (such as flasks for a raid), personal requests and items for sale, in a tab each and
-  marked as open, partly claimed or pending. Others claim how many they want or can supply,
-  first come first served. The owner marks a claim as done, or releases it.
+  grouped by purpose (such as raid, gear or quest), by player, or by the profession that makes the item. Each is marked as open, partly claimed or pending. Others claim how many they want or can supply,
+  first come first served. Claimed items show as in the mail when they are sent. The owner marks a claim as done, or
+  releases it.
 - **Quest items:** From a quest, in the Requests tab, lists what the quests in your log still need, how
   much you have, and who in the guild can make it. Request one item or all of a quest.
 - **Professions** (inside Members): every profession with its members below, and their specialization,

@@ -3,6 +3,16 @@
 Versions follow [Semantic Versioning](https://semver.org/). Keep the top entry in step
 with `## Version` in [GuildManager.toc](GuildManager/GuildManager.toc).
 
+## 0.7.0
+
+- Market listings have a purpose: raid, consumable, gear, quest, crafting or other. Each tab is grouped by it, and a
+  group opens and closes with a click. The form suggests one from the item, and requests from a quest, recipe or raid
+  fill it in. Listings from older versions are grouped by their item.
+- The Market can also group by player, with alts under their main, or by profession. By profession shows who can make
+  something, with your own professions first. Herbalism, Mining and Skinning are one group, Gathering.
+- Claimed items show as in the mail once they are mailed, and whoever they are for gets a chat message. This needs the
+  addon on the sender's side, the character that claimed or listed them, and the recipient's full name.
+
 ## 0.6.1
 
 - When a guild member has a newer version, one chat line tells you, and the Info tab shows it. A button there gives

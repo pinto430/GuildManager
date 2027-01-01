@@ -1593,7 +1593,7 @@ Test("the window works from creating a raid to replying to a request", function(
     Click(a, "Requests (1)")
     local function OpenListing(client, author)
         for _, frame in ipairs(client.frames) do
-            local listing = frame.item
+            local listing = frame.item and frame.item.listing
             if listing and listing.k == "L" and listing.a == author and frame:IsVisible() then
                 frame._scripts.OnClick(frame)
                 return
@@ -1976,7 +1976,8 @@ Test("alts are shown with their main", function()
     -- Whispers about a raid or listing follow its author to the alt
     local function Open(id)
         for _, frame in ipairs(bert.frames) do
-            if frame.item and frame.item.id == id and frame:IsVisible() then return frame._scripts.OnClick(frame) end
+            local item = frame.item
+            if item and (item.listing or item).id == id and frame:IsVisible() then return frame._scripts.OnClick(frame) end
         end
         error("no row for " .. id, 2)
     end
@@ -2439,6 +2440,234 @@ Test("fights keep what hurt the group, damage by target and causes of death", fu
     assert(Shows(a, "no spells that hurt"), "older fight's spells")
     Choose(a, "Absorbs")
     assert(Shows(a, "700"), "absorbs")
+end)
+
+Test("market listings are grouped by purpose", function()
+    local world = wow.NewWorld()
+    local a, b = world.Join("Anna Stone", { rank = 1 }), world.Join("Bert Hill")
+    world.Run(20)
+    for _, client in ipairs({ a, b }) do
+        client.itemClasses[100], client.itemClasses[101] = 2, 7
+        client.env.SlashCmdList.GUILDMANAGER("")
+    end
+    local function Post(name, itemID, purpose)
+        world.Run(2)
+        return a.ns.Market.Save(nil, { ty = "w", it = { i = itemID, n = name, q = 1 }, pr = 0, n = "", u = purpose })
+    end
+    Post("Sword", 100) -- as from an older version
+    Post("Ore", 101)
+    local forRaid = Post("Potion", 13510, "raid")
+    Post("Axe", 100)
+    Post("Mystery", nil, "later") -- a purpose from a newer version
+    Equal(Post("Trinket", nil, "gear|cffff0000").d.u, nil, "nonsense")
+    world.Run(3)
+    local text = ""
+    for _, group in ipairs(b.ns.Market.Groups(b.ns.Market.Board().w, "purpose")) do
+        text = text .. group.name .. ":"
+        for _, listing in ipairs(group.listings) do text = text .. listing.d.it.n .. ";" end
+    end
+    Equal(text, "Raid:Potion;Gear:Axe;Sword;Crafting:Ore;Other:Trinket;Mystery;", "groups")
+    Equal(#b.ns.Market.Board("crafting").w, 1, "search by purpose")
+
+    b.ns.Market.Claim(b.ns.Store.Get(forRaid.id), 1, "")
+    world.Run(3)
+    Click(b, "Close setup")
+    Click(b, "Market")
+    Click(b, "Requests (6)")
+    world.Run(1)
+    assert(Shows(b, "2 listings") and Shows(b, "1 listing, 1 pending"), "counts")
+    assert(Shows(b, "Axe") and Shows(b, "Sword"), "open at first")
+    local function ClickGroup(name)
+        for _, frame in ipairs(b.frames) do
+            if frame.item and frame.item.group and frame.item.group.name == name and frame:IsVisible() then
+                frame._scripts.OnEnter(frame)
+                frame._scripts.OnClick(frame)
+                return
+            end
+        end
+        error("no group " .. name)
+    end
+    ClickGroup("Gear")
+    assert(not Shows(b, "Axe") and Shows(b, "Ore") and Shows(b, "2 listings"), "closed")
+    local search = Box(b, "Search for an item or member")
+    search:SetText("axe")
+    search._scripts.OnTextChanged(search)
+    assert(Shows(b, "Axe"), "a search opens it")
+    search:SetText("")
+    search._scripts.OnTextChanged(search)
+    assert(not Shows(b, "Sword"), "closed again")
+    ClickGroup("Gear")
+    assert(Shows(b, "Axe"), "open again")
+    AssertInSync(world)
+end)
+
+Test("the market form suggests a purpose until one is chosen", function()
+    local world = wow.NewWorld()
+    local a = world.Join("Anna Stone", { rank = 1 })
+    world.Run(20)
+    a.itemClasses[100] = 2
+    a.env.SlashCmdList.GUILDMANAGER("")
+    Click(a, "Close setup")
+    local function Posted(name)
+        Click(a, "Post")
+        world.Run(1)
+        for _, listing in ipairs(a.ns.Store.List("L")) do
+            if listing.d.it.n == name then return listing end
+        end
+    end
+    a.ns.OpenRequestForm({ item = { i = 100, n = "Sword", q = 1 } })
+    assert(Shows(a, "Gear"), "from the item")
+    local sword = Posted("Sword")
+    Equal(sword.d.u, "gear", "suggested")
+    a.ns.OpenRequestForm({ item = { i = 100, n = "Axe", q = 1 }, purpose = "raid" })
+    Equal(Posted("Axe").d.u, "raid", "from a raid")
+    a.ns.OpenRequestForm({ item = { i = 100, n = "Bow", q = 1 } })
+    Choose(a, "Quest")
+    local box = Box(a, "Or type its name")
+    box:SetItem(13510, "Flask of Titans")
+    Equal(Posted("Flask of Titans").d.u, "quest", "the player's choice stays")
+    a.ns.Market.Claim(sword, 1, "")
+    a.ns.Market.Save(sword.id, { ty = "w", it = { i = 100, n = "Sword", q = 2 }, pr = 0, n = "", u = "quest" })
+    a.ns.Market.Complete(a.ns.Store.Get(sword.id), "Anna Stone")
+    Equal(a.ns.Store.Get(sword.id).d.it.q .. a.ns.Store.Get(sword.id).d.u, "1quest", "kept when part is done")
+end)
+
+Test("mailed items show as in the mail", function()
+    local world = wow.NewWorld()
+    local a, b, c = world.Join("Anna Stone"), world.Join("Bert Hill"), world.Join("Cora Lake")
+    world.Run(20)
+    local function Send(client, to, items, event)
+        client.mail = items
+        client.hooks.SendMail(to, "Subject", "")
+        client.mail = nil
+        client.Fire(event or "MAIL_SEND_SUCCESS")
+        world.Run(3)
+    end
+    local function Status(client, id)
+        local status, claimed, mailed = client.ns.Market.Status(client.ns.Store.Get(id))
+        return status .. claimed .. "/" .. mailed
+    end
+    local function Told(client, text)
+        return table.concat(client.prints, "\n"):find(text, 1, true) ~= nil
+    end
+    local wanted = a.ns.Market.Save(nil, { ty = "w", it = { i = 13510, n = "Flask", q = 10 }, pr = 0, n = "" }).id
+    world.Run(3)
+    b.ns.Market.Claim(b.ns.Store.Get(wanted), 6, "")
+    world.Run(3)
+    c.ns.Market.Claim(c.ns.Store.Get(wanted), 4, "")
+    world.Run(3)
+    Send(b, "Anna Stone", { { "Flask of Titans", 13510, 2 } }, "MAIL_FAILED")
+    Send(b, "Cora Lake", { { "Flask of Titans", 13510, 2 } })
+    Send(b, "Anna Stone", { { "Linen Cloth", 2589, 2 } })
+    b.Fire("MAIL_SEND_SUCCESS")
+    Equal(Status(a, wanted), "pending10/0", "failed, someone else, something else")
+    Send(b, "anna stone ", { { "Flask of Titans", 13510, 1 }, { "Linen Cloth", 2589, 9 }, { "Flask of Titans", 13510, 1 } })
+    Equal(Status(a, wanted), "pending10/2", "some of it")
+    assert(Told(a, "Bert Hill mailed you Flask x2 for your request."), "told")
+    -- The rest goes to an alt of hers.
+    local Characters = b.ns.Members.Characters
+    b.ns.Members.Characters = function(name)
+        return name == "Anna Stone" and { "Anna Stone", "Dean Moor" } or Characters(name)
+    end
+    Send(b, "Dean Moor", { { "Flask of Titans", 13510, 20 } })
+    Equal(Status(c, wanted), "pending10/6", "no more than claimed")
+    assert(Told(a, "Bert Hill mailed you Flask x4"), "told of the rest")
+    a.env.SlashCmdList.GUILDMANAGER("")
+    Click(a, "Close setup")
+    Click(a, "Market")
+    world.Run(1)
+    assert(Shows(a, "6 of 10 in mail") and Shows(a, "Bert Hill x6") and Shows(a, ", in the mail"), "in the window")
+    Send(c, "Anna Stone", { { "Flask of Titans", 13510, 4 } })
+    assert(Shows(a, "In the mail"), "all of it")
+    a.ns.Market.Complete(a.ns.Store.Get(wanted), "Bert Hill")
+    world.Run(3)
+    Equal(Status(b, wanted), "pending4/4", "Bert's part is done")
+
+    local sale = a.ns.Market.Save(nil, { ty = "s", it = { n = "Sword", q = 2 }, pr = 5, n = "" }).id
+    world.Run(3)
+    b.ns.Market.Claim(b.ns.Store.Get(sale), 1, "")
+    world.Run(3)
+    Send(b, "Anna Stone", { { "Sword", 100, 1 } }) -- the buyer's mail doesn't count
+    Equal(Status(a, sale), "part1/0", "not by the buyer")
+    Send(a, "Bert Hill", { { "Sword", 100, 1 } })
+    Equal(Status(c, sale), "part1/1", "the seller's does")
+    assert(Told(b, "Anna Stone mailed you Sword x1.") and not Told(c, "mailed you Sword"), "only the buyer is told")
+    a.ns.Market.Save(sale, { ty = "s", it = { n = "Sword", q = 2 }, pr = 9, n = "" })
+    Equal(Status(a, sale), "part1/1", "kept after an edit")
+    a.ns.Market.Complete(a.ns.Store.Get(sale), "Bert Hill")
+    world.Run(3)
+    b.ns.Market.Claim(b.ns.Store.Get(sale), 1, "")
+    world.Run(3)
+    Equal(Status(a, sale), "pending1/0", "a new claim starts again")
+    AssertInSync(world)
+end)
+
+Test("the market can group by player and by profession", function()
+    local world = wow.NewWorld()
+    local a, b, c = world.Join("Anna Stone"), world.Join("Bert Hill"), world.Join("Cora Lake")
+    world.spells = { [301] = "Enchant Boots", [200] = "Mail Boots", [202] = "Gold Bar", [204] = "Potion" }
+    world.Run(20)
+    Learn(a, { { line = 164, name = "Blacksmithing", rank = 300, recipes = { [200] = true } } })
+    OpenWindow(world, a, 1)
+    Learn(b, { { line = 333, name = "Enchanting", rank = 300, recipes = { [301] = true } },
+        { line = 186, name = "Mining", rank = 300, recipes = { [202] = true } } })
+    OpenWindow(world, b, 1)
+    OpenWindow(world, b, 2)
+    Learn(c, { { line = 164, name = "Blacksmithing", rank = 300, recipes = { [200] = true } } })
+    OpenWindow(world, c, 1)
+    world.Run(20)
+    for _, client in ipairs({ a, b, c }) do
+        for id, kind in pairs({ [13468] = 9, [12363] = 11, [12360] = 7, [7067] = 10 }) do
+            client.itemClasses[id], client.itemTypes[id] = 7, kind
+        end
+    end
+    local function Post(client, name, itemID)
+        world.Run(2)
+        client.ns.Market.Save(nil, { ty = "w", it = { i = itemID, n = name, q = 1 }, pr = 0, n = "" })
+    end
+    Post(a, "Mail Boots", 200)
+    Post(a, "Gold Bar", 202) -- smelted
+    Post(b, "Black Lotus", 13468)
+    Post(b, "Arcane Crystal", 12363) -- a gem
+    Post(b, "Arcanite Bar", 12360) -- labelled as metal, but not mined
+    Post(c, "Elemental Earth", 7067)
+    Post(c, "Enchant Boots")
+    world.Run(3)
+    local function Groups(client, grouping)
+        local text = ""
+        for _, group in ipairs(client.ns.Market.Groups(client.ns.Market.Board().w, grouping)) do
+            text = text .. group.name .. (group.isOwn and "*:" or ":")
+            for _, listing in ipairs(group.listings) do text = text .. listing.d.it.n .. ";" end
+        end
+        return text
+    end
+    Equal(Groups(a, "craft"), "Blacksmithing*:Mail Boots;Enchanting:Enchant Boots;"
+        .. "Gathering:Arcane Crystal;Black Lotus;Gold Bar;No known crafter:Elemental Earth;Arcanite Bar;", "a smith")
+    Equal(Groups(b, "craft"), "Enchanting*:Enchant Boots;Gathering*:Arcane Crystal;Black Lotus;Gold Bar;"
+        .. "Blacksmithing:Mail Boots;No known crafter:Elemental Earth;Arcanite Bar;", "a miner")
+    Equal(Groups(b, "player"), "Bert Hill*:Arcanite Bar;Arcane Crystal;Black Lotus;Anna Stone:Gold Bar;Mail Boots;"
+        .. "Cora Lake:Enchant Boots;Elemental Earth;", "own first")
+    a.ns.Members.MainOf = function(name) return name == "Cora Lake" and "Bert Hill" or name end
+    Equal(Groups(a, "player"), "Anna Stone*:Gold Bar;Mail Boots;Bert Hill:Enchant Boots;Elemental Earth;Arcanite Bar;"
+        .. "Arcane Crystal;Black Lotus;", "alts under their main")
+
+    b.env.SlashCmdList.GUILDMANAGER("")
+    Click(b, "Close setup")
+    Click(b, "Market")
+    world.Run(1)
+    assert(Shows(b, "Gear") or Shows(b, "Crafting"), "by purpose at first")
+    Choose(b, "By profession")
+    assert(Shows(b, "Enchanting") and Shows(b, "you have this") and Shows(b, "No known crafter"), "headings")
+    assert(Shows(b, "and 1 other can make this") and Shows(b, "You can make this"), "crafters")
+    Choose(b, "By player")
+    assert(Shows(b, "Yours") and not Shows(b, "can make this"), "players")
+    Equal(b.ns.db.marketGrouping, "player", "remembered")
+    Learn(c, { { line = 171, name = "Alchemy", rank = 300, recipes = { [204] = true } } })
+    OpenWindow(world, c, 1)
+    world.Run(20)
+    Post(a, "Potion", 204)
+    world.Run(3)
+    assert(Groups(b, "craft"):find("Alchemy:Potion;", 1, true), "recipes learned later")
 end)
 
 Test("quest items can be requested", function()

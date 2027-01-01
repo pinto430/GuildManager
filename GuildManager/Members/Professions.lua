@@ -244,6 +244,40 @@ function Professions.Details(id)
     return details
 end
 
+-- What each recipe makes: [recipe ID] = item ID, or false for none. It never changes.
+local outputs = {}
+local makers -- [item ID] = { line, name of the profession, names of members who know a recipe for it }
+
+local function OutputOf(id)
+    if outputs[id] == nil then outputs[id] = Professions.Details(id).item or false end
+    return outputs[id]
+end
+
+-- Who can make an item, as { line, name of the profession, names }, or nil. Without an item ID, as for
+-- enchants, it goes by the recipe's name.
+function Professions.Maker(itemID, itemName)
+    if itemID and makers then return makers[itemID] end
+    local found, wanted = {}, itemName:lower()
+    for _, record in ipairs(Professions.List()) do
+        for _, entry in ipairs(record.d.p) do
+            for _, id in ipairs(Professions.Recipes(entry) or {}) do
+                local key = itemID and OutputOf(id) or not itemID and RecipeName(id):lower() == wanted and wanted
+                if key then
+                    local maker = found[key] or { line = entry.s, name = entry.n, names = {} }
+                    found[key] = maker
+                    if maker.line == entry.s and maker.names[#maker.names] ~= record.a then
+                        table.insert(maker.names, record.a)
+                    end
+                end
+            end
+        end
+    end
+    if itemID then makers = found end
+    return found[itemID or wanted]
+end
+
+ns.On("changed", function() makers = nil end)
+
 -- Our own --------------------------------------------------------------------------------
 
 -- Recipes are saved per character: [skill line] = packed IDs.

@@ -164,7 +164,7 @@ end
 local function ShowNeedTooltip(row)
     local item = row.item
     if item.heading then return false end
-    if UI.ItemID(item) then
+    if ns.ItemID(item) then
         UI.ShowItemTooltip(row, item)
     else
         GameTooltip:SetText(item.n)
@@ -196,7 +196,8 @@ local function CreateNeedRow(pane)
             local item, raid = row.item, pane.raid
             ns.OpenRequestForm({
                 item = { i = item.i, n = item.n, q = math.max(1, row.missing) },
-                note = "For " .. raid.d.t, isGuild = Raids.IsMine(raid) and Permissions.Can(ns.me, "guild"),
+                note = "For " .. raid.d.t, purpose = "raid",
+                isGuild = Raids.IsMine(raid) and Permissions.Can(ns.me, "guild"),
             })
         end)
         row.request:SetPoint("RIGHT", -4, 0)
@@ -248,7 +249,7 @@ local function UpdateNeedRow(pane)
         end
         row.icon:SetTexture(UI.ItemIcon(item))
         row.name:SetText(("%s x%d"):format(UI.ItemName(item), item.q))
-        local itemID = UI.ItemID(item)
+        local itemID = ns.ItemID(item)
         local count = itemID and C_Item.GetItemCount(itemID, true)
         local text
         if item.f == Profiles.SHARED then

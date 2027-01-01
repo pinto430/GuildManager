@@ -1,6 +1,6 @@
 -- Items that quests in the player's log or a recipe still need, for asking the guild.
 -- Both come as a project:
---   { title, note for its requests, items = { { i item ID or nil, n name, q still missing, have,
+--   { title, note and u purpose for its requests, items = { { i item ID or nil, n name, q still missing, have,
 --     needed, crafters names of members who can make it, request our open request or nil,
 --     isLoading if the game doesn't know its name yet } } }
 local _, ns = ...
@@ -34,7 +34,7 @@ function Quests.List()
     for index = 1, (C_QuestLog.GetNumQuestLogEntries()) do
         local info = C_QuestLog.GetInfo(index)
         if info and not info.isHeader and not info.isHidden and not issecretvalue(info.title) then
-            local quest = { title = info.title, note = "For the quest " .. info.title, items = {} }
+            local quest = { title = info.title, note = "For the quest " .. info.title, u = "quest", items = {} }
             for _, objective in ipairs(C_QuestLog.GetQuestObjectives(info.questID) or {}) do
                 local name = objective.type == "item" and not objective.finished
                     and not issecretvalue(objective.text) and ItemName(objective.text) or ""
@@ -60,7 +60,7 @@ end
 -- A project for the ingredients of a recipe { id, name }, crafted a number of times. Lists all of
 -- them, also those we have enough of (q is 0).
 function Quests.ForRecipe(recipe, times)
-    local project = { title = recipe.name, note = "To make " .. recipe.name, items = {} }
+    local project = { title = recipe.name, note = "To make " .. recipe.name, u = "craft", items = {} }
     for _, reagent in ipairs(Professions.Details(recipe.id).reagents) do
         local name = C_Item.GetItemNameByID(reagent.i)
         local needed, have = reagent.q * times, C_Item.GetItemCount(reagent.i, true)
@@ -78,7 +78,7 @@ function Quests.Request(project, items)
     local posted = 0
     for _, item in ipairs(items) do
         local listing = Market.Save(nil, {
-            ty = "w", it = { i = item.i, n = item.n, q = item.q }, pr = 0, n = project.note,
+            ty = "w", it = { i = item.i, n = item.n, q = item.q }, pr = 0, n = project.note, u = project.u,
         })
         if listing then posted = posted + 1 end
     end
